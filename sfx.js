@@ -8,7 +8,21 @@ window.SFX = (() => {
     return ctx;
   }
   // I browser accendono l'audio solo dopo un gesto dell'utente.
-  ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { if (on()) ac(); }, { passive: true }));
+  // Su iPhone serve anche far partire un suono muto dentro il gesto, per sbloccare l'audio.
+  let unlocked = false;
+  function unlock() {
+    if (!on()) return;
+    const c = ac(); if (!c) return;
+    if (!unlocked) { const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, 22050); s.connect(c.destination); s.start(0); }
+    if (c.state === 'running') { unlocked = true; const h = document.querySelector('.soundhint'); if (h) h.remove(); }
+  }
+  ['pointerdown', 'touchend', 'keydown', 'click'].forEach(ev => addEventListener(ev, unlock, { passive: true }));
+  function hint() {
+    if (document.querySelector('.soundhint')) return;
+    const b = document.createElement('button'); b.className = 'soundhint'; b.textContent = '🔈 Tocca qui per attivare i suoni';
+    b.onclick = () => { unlock(); b.remove(); };
+    document.body.appendChild(b);
+  }
 
   function tone(c, { type = 'sine', f, f2, t = 0, d = 0.3, v = 0.25, vib = 0, lp }) {
     const o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime + t;
@@ -66,6 +80,11 @@ window.SFX = (() => {
     SOUNDS,
     BOARD: ['applausi', 'trombetta', 'badumtss', 'sad', 'boing', 'fischio', 'rullo', 'ding'],
     on, set: v => { localStorage.setItem('tombola-sounds', v ? 'on' : 'off'); if (v) ac(); },
-    play(id) { if (!on() || !SOUNDS[id]) return; const c = ac(); if (c) SOUNDS[id].play(c); },
+    play(id) {
+      if (!on() || !SOUNDS[id]) return;
+      const c = ac(); if (!c) return;
+      if (c.state !== 'running') hint();
+      SOUNDS[id].play(c);
+    },
   };
 })();

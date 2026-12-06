@@ -83,3 +83,5 @@ label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px
 .soundboard button:active { transform: scale(.94); }
 .chips { position: fixed; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; z-index: 11; }
 .chipmsg { background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 14px; box-shadow: 0 3px 10px rgba(0,0,0,.12); animation: pop .4s ease; }
+.banner.warn { background: #fff3d6; color: #8a5a00; font-size: 15px; }
+.soundhint { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 12; background: var(--ink); color: #fff; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.25); }

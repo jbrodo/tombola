@@ -7,6 +7,7 @@
 'use strict';
 
 const PREFIX = 'tombola-remota-it-v1-';
+const VERSION = 3; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
 const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
@@ -363,7 +364,7 @@ function renderHost() {
     }
     return m;
   }
-  const publicState = () => ({ t: 'state', code: S.code, drawn: S.drawn, prizes, rules: S.rules, wishes: wishMap(), players: Object.keys(S.players).length, over: over() });
+  const publicState = () => ({ t: 'state', v: VERSION, code: S.code, drawn: S.drawn, prizes, rules: S.rules, wishes: wishMap(), players: Object.keys(S.players).length, over: over() });
   const youMsg = cid => ({ t: 'you', name: S.players[cid].name, wish: S.wishes[cid] || null, cartelle: S.players[cid].cartelle.map(n => ({ n, grid: gridOf(n) })) });
 
   function addCartelle(cid, k) {
@@ -401,15 +402,15 @@ function renderHost() {
       } else if (msg.t === 'sfx' && S.players[cid] && SFX.SOUNDS[msg.id]) {
         if (Date.now() - (lastSfx[cid] || 0) < 2500) return;
         lastSfx[cid] = Date.now();
-        playSfx(msg.id, S.players[cid].name);
+        playSfx(msg.id, S.players[cid].name, cid);
       } else if (msg.t === 'ping') {
         tx.send(id, { t: 'pong' });
       }
     },
   });
 
-  function playSfx(id, name) {
-    tx.broadcast({ t: 'sfx', id, name });
+  function playSfx(id, name, from) {
+    tx.broadcast({ t: 'sfx', id, name, from: from || null });
     SFX.play(id); chip(`${SFX.SOUNDS[id].emoji} ${name}`);
   }
   function persist() { save('tombola-host', S); }
@@ -546,7 +547,7 @@ function renderPlayer(code) {
     return;
   }
 
-  let cartelle = [], state = null, myWish = null, lastSent = 0;
+  let cartelle = [], state = null, myWish = null, lastSent = 0, wishTimer;
   app.innerHTML = `
     <div id="pbanner"></div>
     <div id="cheatbanner"></div>
@@ -576,7 +577,7 @@ function renderPlayer(code) {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'hostup') hello();
       else if (msg.t === 'you') { cartelle = msg.cartelle || []; myWish = msg.wish || null; me.want = cartelle.length; save(key, me); render(false); }
-      else if (msg.t === 'sfx') { SFX.play(msg.id); if (SFX.SOUNDS[msg.id]) chip(`${SFX.SOUNDS[msg.id].emoji} ${msg.name}`); }
+      else if (msg.t === 'sfx') { if (msg.from === me.cid) return; SFX.play(msg.id); if (SFX.SOUNDS[msg.id]) chip(`${SFX.SOUNDS[msg.id].emoji} ${msg.name}`); }
       else if (msg.t === 'state') {
         const prev = state; state = msg;
         const fresh = prev && msg.drawn.length > prev.drawn.length ? msg.drawn[msg.drawn.length - 1] : null;
@@ -594,6 +595,8 @@ function renderPlayer(code) {
     if (!(n >= 1 && n <= 90)) { toast('Scegli un numero da 1 a 90', 2000); return; }
     if (state && state.drawn.includes(n)) { toast(`Il ${n} è già uscito!`, 2000); return; }
     tx.send({ t: 'wish', cid: me.cid, n }); $('#wishn').value = '';
+    clearTimeout(wishTimer);
+    wishTimer = setTimeout(() => { if (myWish !== n) toast("La richiesta non è arrivata all'organizzatore: deve ricaricare la pagina", 5000); }, 4000);
   };
   $('#wishn').onkeydown = e => { if (e.key === 'Enter') $('#wish').click(); };
   $('#unwish').onclick = () => tx.send({ t: 'wish', cid: me.cid, n: 0 });
@@ -601,18 +604,20 @@ function renderPlayer(code) {
     b.onclick = () => {
       if (Date.now() - lastSent < 2500) return;
       lastSent = Date.now(); tx.send({ t: 'sfx', cid: me.cid, id: b.dataset.sfx });
+      SFX.play(b.dataset.sfx); // lo senti subito anche tu, senza aspettare il giro dall'organizzatore
     };
   });
 
   function render(animate) {
     const drawn = state ? state.drawn : [];
     const prizes = state ? state.prizes : {};
-    const rules = state ? state.rules : DEFAULT_RULES;
+    const rules = (state && state.rules) || DEFAULT_RULES;
     const set = new Set(drawn);
     if (cartelle.length) $('#cartelle').innerHTML = cartelle.map(c => cartellaHtml(c, set, prizes, rules)).join('');
     $('#ballp').innerHTML = ballHtml(drawn, rules) + (state ? `<div class="muted" style="margin-top:8px">${state.players} giocatori in partita</div>` : '');
     if (animate) $('#ball').classList.add('pop');
-    $('#cheatbanner').innerHTML = trucchiBanner(rules);
+    $('#cheatbanner').innerHTML = (state && state.v !== VERSION
+      ? `<div class="banner warn">⚠️ L'organizzatore sta usando una versione ${state.v > VERSION ? 'più nuova' : 'vecchia'} della pagina: ${state.v > VERSION ? 'ricarica la tua pagina' : 'deve ricaricarla'} (Ctrl+Shift+R, o chiudere e riaprire sul telefono). Finché non lo fa, richieste e suoni non funzionano.</div>` : '') + trucchiBanner(rules);
     $('#prizes').innerHTML = prizesHtml(prizes, rules);
     $('#board').innerHTML = boardHtml(drawn, { small: true, wishes: state ? state.wishes : {} });
     $('#wishes').innerHTML = state ? wishesHtml(state.wishes || {}) : '';
