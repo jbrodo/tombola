@@ -11,13 +11,25 @@ const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
 const PEER_OPTS = params.get('server') ? (([host, port]) => ({ host, port: +port, path: '/', secure: false }))(params.get('server').split(':')) : {};
-const PRIZES = [
-  { id: 'terno', label: 'Terno', test: c => c.maxRow >= 3 },
-  { id: 'quaterna', label: 'Quaterna', test: c => c.maxRow >= 4 },
-  { id: 'cinquina', label: 'Cinquina', test: c => c.maxRow >= 5 },
-  { id: 'tombola', label: 'Tombola', test: c => c.total >= 15 },
+const EXTRA = (LOCAL ? '&local' : '') + (params.get('server') ? '&server=' + params.get('server') : '');
+const SMORFIA = window.SMORFIA || [];
+const SFX = window.SFX;
+
+/* Premi in ordine. Ambo e tombolino sono facoltativi: li sceglie l'organizzatore. */
+const ALL_PRIZES = [
+  { id: 'ambo', label: 'Ambo', need: 2, optional: true },
+  { id: 'terno', label: 'Terno', need: 3 },
+  { id: 'quaterna', label: 'Quaterna', need: 4 },
+  { id: 'cinquina', label: 'Cinquina', need: 5 },
+  { id: 'tombola', label: 'Tombola', need: 15 },
+  { id: 'tombolino', label: 'Tombolino', need: 15, optional: true },
 ];
+const DEFAULT_RULES = { ambo: false, tombolino: false, trucchi: false, smorfia: true };
+const prizeList = rules => ALL_PRIZES.filter(p => !p.optional || (rules && rules[p.id]));
+const reached = (p, c) => (p.need === 15 ? c.total >= 15 : c.maxRow >= p.need);
 const MAX_CARTELLE = 12;
+const MAX_BOOST = 4; // modalità trucchi: un numero richiesto può avere al massimo 4 volte la probabilità normale
+
 const app = document.getElementById('app');
 const statusEl = document.getElementById('status');
 const setStatus = t => { statusEl.textContent = t; };
@@ -30,6 +42,7 @@ function randomCode(len) {
   const a = crypto.getRandomValues(new Uint32Array(len));
   return Array.from(a, x => abc[x % abc.length]).join('');
 }
+const rand01 = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 function hash32(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -51,6 +64,7 @@ function shuffle(arr, rng) {
 const store = k => (LOCAL && k.startsWith('tombola-player-') ? sessionStorage : localStorage);
 const load = k => { try { return JSON.parse(store(k).getItem(k)); } catch { return null; } };
 const save = (k, v) => store(k).setItem(k, JSON.stringify(v));
+const smorfia = n => SMORFIA[n] || '';
 
 /* Cartella classica: 3 righe x 9 colonne, 5 numeri per riga, 15 numeri.
  * Colonna 1: 1-9, colonna 2: 10-19 ... colonna 9: 80-90. Ogni colonna ha almeno un numero. */
@@ -82,44 +96,54 @@ function speak(text) {
   const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 0.95;
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
-function voiceToggleHtml() {
-  return `<label style="display:inline-flex;gap:6px;align-items:center;margin:0;color:inherit"><input type="checkbox" id="voice" ${voiceOn ? 'checked' : ''}> Leggi i numeri ad alta voce</label>`;
+function togglesHtml() {
+  const cb = (id, on, text) => `<label style="display:inline-flex;gap:6px;align-items:center;margin:0;color:inherit"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${text}</label>`;
+  return cb('voice', voiceOn, 'Leggi i numeri ad alta voce') + cb('sounds', SFX.on(), 'Suoni');
 }
-function bindVoice() {
-  const v = $('#voice'); if (!v) return;
-  v.onchange = () => { voiceOn = v.checked; save('tombola-voice', voiceOn); if (voiceOn) speak('Voce attiva'); };
+function bindToggles() {
+  const v = $('#voice'); if (v) v.onchange = () => { voiceOn = v.checked; save('tombola-voice', voiceOn); if (voiceOn) speak('Voce attiva'); };
+  const s = $('#sounds'); if (s) s.onchange = () => { SFX.set(s.checked); if (s.checked) SFX.play('ding'); };
 }
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 5000) {
   let t = document.querySelector('.toast');
   if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
   t.textContent = text; t.style.display = 'block';
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, 5000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms);
+}
+function chip(text) {
+  let box = document.querySelector('.chips');
+  if (!box) { box = document.createElement('div'); box.className = 'chips'; document.body.appendChild(box); }
+  const el = document.createElement('div'); el.className = 'chipmsg'; el.textContent = text; box.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
 }
 
 /* ---------- pezzi di interfaccia ---------- */
-function boardHtml(drawn, { clickable = false, small = false } = {}) {
+function boardHtml(drawn, { clickable = false, small = false, wishes = {} } = {}) {
   const set = new Set(drawn), last = drawn[drawn.length - 1];
   let h = `<div class="board ${clickable ? 'clickable' : ''} ${small ? 'small' : ''}">`;
   for (let i = 1; i <= 90; i++) {
-    h += `<div class="n ${set.has(i) ? 'on' : ''} ${i === last ? 'last' : ''}" data-n="${i}">${i}</div>`;
+    const wished = !set.has(i) && wishes[i] ? 'wished' : '';
+    h += `<div class="n ${set.has(i) ? 'on' : ''} ${i === last ? 'last' : ''} ${wished}" data-n="${i}" title="${esc(i + ' · ' + smorfia(i))}">${i}</div>`;
     if (i === 30 || i === 60) h += '<div class="sep"></div>';
   }
   return h + '</div>';
 }
-function ballHtml(drawn) {
+function ballHtml(drawn, rules) {
   const last = drawn[drawn.length - 1];
   const prev = drawn.slice(-6, -1).reverse();
+  const sm = last && rules && rules.smorfia ? `<div class="smorfia">${esc(smorfia(last))}</div>` : '';
   return `<div class="row">
     <div class="ball" id="ball">${last ?? '–'}</div>
-    <div>
+    <div style="flex:1;min-width:140px">
+      ${sm}
       <div class="muted">Estratti ${drawn.length} su 90</div>
-      <div class="lastfew" style="margin-top:6px">${prev.map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="lastfew" style="margin-top:6px">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>
     </div></div>`;
 }
-function prizesHtml(prizes) {
-  return `<ul class="prizes">${PRIZES.map(p => {
+function prizesHtml(prizes, rules) {
+  return `<ul class="prizes">${prizeList(rules).map(p => {
     const w = prizes[p.id];
     const who = w && w.winners.length
       ? w.winners.map(x => `${esc(x.name)} <span class="muted">(cart. ${x.n})</span>`).join('<br>') + `<div class="muted">al ${w.at}° numero</div>`
@@ -127,30 +151,55 @@ function prizesHtml(prizes) {
     return `<li><span class="pname">${p.label}</span><span class="who ${w && w.winners.length ? '' : 'none'}">${who}</span></li>`;
   }).join('')}</ul>`;
 }
-function cartellaHtml(c, drawnSet, prizes) {
+function wishesHtml(wishes) {
+  const nums = Object.keys(wishes).map(Number).sort((a, b) => wishes[b].length - wishes[a].length || a - b);
+  if (!nums.length) return '<p class="muted" style="margin:0">Nessuna richiesta.</p>';
+  return `<ul class="players">${nums.map(n => `<li><span><b>${n}</b> <span class="muted">${esc(smorfia(n))}</span></span><span class="muted">${wishes[n].map(esc).join(', ')}</span></li>`).join('')}</ul>`;
+}
+function soundboardHtml() {
+  return `<div class="soundboard">${SFX.BOARD.map(id => `<button data-sfx="${id}" title="${esc(SFX.SOUNDS[id].label)}">${SFX.SOUNDS[id].emoji}<span>${esc(SFX.SOUNDS[id].label)}</span></button>`).join('')}</div>
+    <p class="muted" style="margin:8px 0 0">I suoni li sentono tutti i giocatori.</p>`;
+}
+function trucchiBanner(rules) {
+  return rules && rules.trucchi
+    ? `<div class="banner cheat">🎩 Modalità trucchi attiva: ogni richiesta rende più probabile quel numero (fino a ${MAX_BOOST} volte). Resta comunque un'estrazione a sorte.</div>` : '';
+}
+function cartellaHtml(c, drawnSet, prizes, rules) {
   const counts = cartellaCounts(c.grid, drawnSet);
-  const won = PRIZES.filter(p => prizes[p.id] && prizes[p.id].winners.some(w => w.n === c.n));
-  const next = PRIZES.find(p => !(prizes[p.id] && prizes[p.id].winners.length));
+  const list = prizeList(rules);
+  const won = list.filter(p => prizes[p.id] && prizes[p.id].winners.some(w => w.n === c.n));
+  const next = list.find(p => !(prizes[p.id] && prizes[p.id].winners.length));
   let near = '';
-  if (next) {
-    const missing = next.id === 'tombola' ? 15 - counts.total : ({ terno: 3, quaterna: 4, cinquina: 5 }[next.id] - counts.maxRow);
+  if (next && !(next.id === 'tombolino' && won.some(p => p.id === 'tombola'))) {
+    const missing = next.need === 15 ? 15 - counts.total : next.need - counts.maxRow;
     if (missing === 1) near = `<span class="badge near">manca 1 per ${next.label.toLowerCase()}</span>`;
   }
   return `<div class="cartella ${won.length ? 'win' : ''}">
     <div class="head"><span>Cartella <b>n. ${c.n}</b></span><span>${counts.total}/15</span></div>
-    <div class="cgrid">${c.grid.flat().map(x => x ? `<div class="c ${drawnSet.has(x) ? 'hit' : ''}">${x}</div>` : '<div class="c empty"></div>').join('')}</div>
+    <div class="cgrid">${c.grid.flat().map(x => x ? `<div class="c ${drawnSet.has(x) ? 'hit' : ''}" title="${esc(smorfia(x))}">${x}</div>` : '<div class="c empty"></div>').join('')}</div>
     <div class="badges">${won.map(p => `<span class="badge">🏆 ${p.label}</span>`).join('')}${near}</div>
   </div>`;
 }
-function announceNewPrizes(before, after) {
-  for (const p of PRIZES) {
+function announceNewPrizes(before, after, rules) {
+  let any = false;
+  for (const p of prizeList(rules)) {
     const a = after[p.id], b = before && before[p.id];
     if (a && a.winners.length && !(b && b.winners.length)) {
+      any = p.id;
       const names = a.winners.map(w => `${w.name} (cartella ${w.n})`).join(', ');
       toast(`🎉 ${p.label.toUpperCase()}! ${names}`);
-      speak(`${p.label}! ${a.winners.map(w => w.name).join(' e ')}`);
+      setTimeout(() => speak(`${p.label}! ${a.winners.map(w => w.name).join(' e ')}`), 1200);
     }
   }
+  if (any === 'tombola' || any === 'tombolino') { SFX.play('trombetta'); setTimeout(() => SFX.play('applausi'), 900); }
+  else if (any) SFX.play('fanfara');
+  return !!any;
+}
+function announceNumber(n, rules, wishedBy) {
+  SFX.play('ding');
+  const sm = rules && rules.smorfia ? smorfia(n) : '';
+  speak(sm ? `${n}. ${sm.replace(/\s*\(.*\)$/, '')}` : String(n));
+  if (wishedBy && wishedBy.length) chip(`✨ ${n} era stato chiesto da ${wishedBy.join(', ')}!`);
 }
 
 /* ---------- trasporto ---------- */
@@ -253,33 +302,36 @@ function renderHome() {
     </div>
   </div>
   <div class="panel muted">
-    <b>Regole:</b> cartelle da 15 numeri (3 righe da 5). Premi in ordine: <b>terno</b> (3 numeri sulla stessa riga),
-    <b>quaterna</b> (4), <b>cinquina</b> (riga completa), <b>tombola</b> (tutti i 15 numeri). Le vincite sono controllate
-    in automatico: se più cartelle fanno lo stesso premio con lo stesso numero, vincono tutte a pari merito.
+    <b>Regole:</b> cartelle da 15 numeri (3 righe da 5). Premi in ordine: <b>ambo</b> (2 numeri sulla stessa riga, facoltativo),
+    <b>terno</b> (3), <b>quaterna</b> (4), <b>cinquina</b> (riga completa), <b>tombola</b> (tutti i 15 numeri) e <b>tombolino</b>
+    (la seconda tombola, facoltativo). Le vincite sono controllate in automatico: se più cartelle fanno lo stesso premio con lo stesso
+    numero, vincono tutte a pari merito. Per ogni numero estratto compare il significato della <b>smorfia napoletana</b>.
   </div>`;
-  const extra = (LOCAL ? '&local' : '') + (params.get('server') ? '&server=' + params.get('server') : '');
-  const go = q => { location.search = q + extra; };
+  const go = q => { location.search = q + EXTRA; };
   const r = $('#resume'); if (r) r.onclick = () => go('?host');
   $('#newgame').onclick = () => {
     if (saved && !confirm('Iniziare una nuova partita? Quella salvata verrà sostituita.')) return;
-    save('tombola-host', newHostState()); go('?host');
+    save('tombola-host', newHostState(null, saved && saved.rules)); go('?host');
   };
   $('#join').onclick = () => { const c = $('#code').value.trim().toUpperCase(); if (c) go('?g=' + encodeURIComponent(c)); };
   $('#code').onkeydown = e => { if (e.key === 'Enter') $('#join').click(); };
 }
 
 /* ---------- organizzatore ---------- */
-function newHostState(code) {
-  return { code: code || randomCode(5), seed: randomCode(12), drawn: [], players: {}, cartelle: {}, next: 1 };
+function newHostState(code, rules) {
+  return { code: code || randomCode(5), seed: randomCode(12), drawn: [], players: {}, cartelle: {}, next: 1, rules: { ...DEFAULT_RULES, ...(rules || {}) }, wishes: {} };
 }
 
 function renderHost() {
   let S = load('tombola-host');
   if (!S) { S = newHostState(); save('tombola-host', S); }
+  S.rules = { ...DEFAULT_RULES, ...(S.rules || {}) };
+  S.wishes = S.wishes || {};
   const grids = {};
   const gridOf = n => grids[n] || (grids[n] = makeCartella(S.seed, n));
   const lastSeen = {}; // clientId -> ms
   const connOf = {};   // clientId -> transport id
+  const lastSfx = {};  // clientId -> ms, per non farsi inondare di suoni
   let prizes = computePrizes();
 
   function computePrizes() {
@@ -288,17 +340,31 @@ function renderHost() {
     const set = new Set();
     S.drawn.forEach((num, i) => {
       set.add(num);
-      for (const p of PRIZES) {
+      for (const p of prizeList(S.rules)) {
         if (res[p.id]) continue;
-        const winners = list.filter(c => i + 1 > c.from && p.test(cartellaCounts(c.grid, set)));
+        let cands = list.filter(c => i + 1 > c.from);
+        if (p.id === 'tombolino') {
+          if (!res.tombola || i + 1 <= res.tombola.at) continue;
+          cands = cands.filter(c => !res.tombola.winners.some(w => w.n === c.n));
+        }
+        const winners = cands.filter(c => reached(p, cartellaCounts(c.grid, set)));
         if (winners.length) res[p.id] = { at: i + 1, winners: winners.map(c => ({ n: c.n, name: (S.players[c.owner] || {}).name || '?' })) };
       }
     });
     return res;
   }
-  const over = () => !!prizes.tombola;
-  const publicState = () => ({ t: 'state', code: S.code, drawn: S.drawn, prizes, players: Object.keys(S.players).length, over: over() });
-  const youMsg = cid => ({ t: 'you', name: S.players[cid].name, cartelle: S.players[cid].cartelle.map(n => ({ n, grid: gridOf(n) })) });
+  const lastPrize = () => prizeList(S.rules).slice(-1)[0].id;
+  const over = () => !!prizes[lastPrize()];
+  function wishMap() {
+    const m = {};
+    for (const [cid, n] of Object.entries(S.wishes)) {
+      if (S.drawn.includes(n) || !S.players[cid]) continue;
+      (m[n] = m[n] || []).push(S.players[cid].name);
+    }
+    return m;
+  }
+  const publicState = () => ({ t: 'state', code: S.code, drawn: S.drawn, prizes, rules: S.rules, wishes: wishMap(), players: Object.keys(S.players).length, over: over() });
+  const youMsg = cid => ({ t: 'you', name: S.players[cid].name, wish: S.wishes[cid] || null, cartelle: S.players[cid].cartelle.map(n => ({ n, grid: gridOf(n) })) });
 
   function addCartelle(cid, k) {
     const p = S.players[cid];
@@ -327,54 +393,80 @@ function renderHost() {
       } else if (msg.t === 'more' && S.players[cid]) {
         addCartelle(cid, 1); persist();
         tx.send(id, youMsg(cid)); drawSide();
+      } else if (msg.t === 'wish' && S.players[cid]) {
+        const n = msg.n | 0;
+        if (n >= 1 && n <= 90 && !S.drawn.includes(n)) S.wishes[cid] = n; else delete S.wishes[cid];
+        persist(); tx.broadcast(publicState()); tx.send(id, youMsg(cid)); drawSide();
+        if (S.wishes[cid]) chip(`🙏 ${S.players[cid].name} chiede il ${n}`);
+      } else if (msg.t === 'sfx' && S.players[cid] && SFX.SOUNDS[msg.id]) {
+        if (Date.now() - (lastSfx[cid] || 0) < 2500) return;
+        lastSfx[cid] = Date.now();
+        playSfx(msg.id, S.players[cid].name);
       } else if (msg.t === 'ping') {
         tx.send(id, { t: 'pong' });
       }
     },
   });
 
+  function playSfx(id, name) {
+    tx.broadcast({ t: 'sfx', id, name });
+    SFX.play(id); chip(`${SFX.SOUNDS[id].emoji} ${name}`);
+  }
   function persist() { save('tombola-host', S); }
-  function changed(prevPrizes, newNumber) {
+  function changed(prevPrizes, newNumber, wishedBy) {
     persist(); prizes = computePrizes();
-    tx.broadcast(publicState());
+    tx.broadcast({ ...publicState(), wishedBy: wishedBy || null });
     drawMain(newNumber);
-    if (newNumber) speak(String(newNumber));
-    announceNewPrizes(prevPrizes, prizes);
+    if (newNumber) announceNumber(newNumber, S.rules, wishedBy);
+    announceNewPrizes(prevPrizes, prizes, S.rules);
     drawSide();
   }
   function draw(num) {
     if (over()) return;
     const left = []; for (let i = 1; i <= 90; i++) if (!S.drawn.includes(i)) left.push(i);
     if (!left.length) return;
-    if (num == null) num = left[crypto.getRandomValues(new Uint32Array(1))[0] % left.length];
-    else if (S.drawn.includes(num)) return;
-    const prev = prizes; S.drawn.push(num); changed(prev, num);
+    const wm = wishMap();
+    if (num == null) {
+      // Estrazione a sorte. Con i trucchi ogni richiesta aggiunge un "biglietto" in più a quel numero, fino a MAX_BOOST.
+      const w = left.map(n => (S.rules.trucchi ? Math.min(MAX_BOOST, 1 + (wm[n] ? wm[n].length : 0)) : 1));
+      let r = rand01() * w.reduce((a, b) => a + b, 0), k = 0;
+      while (k < left.length - 1 && (r -= w[k]) >= 0) k++;
+      num = left[k];
+    } else if (S.drawn.includes(num)) return;
+    const wishedBy = wm[num] || null;
+    for (const cid of Object.keys(S.wishes)) if (S.wishes[cid] === num) delete S.wishes[cid];
+    const prev = prizes; S.drawn.push(num); changed(prev, num, wishedBy);
   }
 
-  const link = location.origin + location.pathname + '?g=' + S.code + (LOCAL ? '&local' : '') + (params.get('server') ? '&server=' + params.get('server') : '');
+  const link = location.origin + location.pathname + '?g=' + S.code + EXTRA;
   app.innerHTML = `
     <div class="panel row" style="justify-content:space-between">
       <div><div class="muted">Codice partita</div><div class="code">${esc(S.code)}</div></div>
       <div style="flex:1;min-width:240px"><div class="muted">Link da mandare ai giocatori</div><div class="link" id="link">${esc(link)}</div></div>
       <button id="copy">Copia link</button>
     </div>
+    <div id="cheatbanner"></div>
     <div class="grid2">
       <div>
         <div class="panel" id="main"></div>
       </div>
       <div>
         <div class="panel"><h3>Premi</h3><div id="prizes"></div></div>
+        <div class="panel"><h3>Regole</h3><div id="rules"></div></div>
+        <div class="panel"><h3>Numeri richiesti</h3><div id="wishes"></div></div>
         <div class="panel"><h3>Giocatori</h3><div id="players"></div></div>
-        <div class="panel"><div class="row">${voiceToggleHtml()}</div>
+        <div class="panel"><h3>Pulsantiera</h3>${soundboardHtml()}</div>
+        <div class="panel"><div class="row">${togglesHtml()}</div>
           <div class="row" style="margin-top:10px"><button id="reset">Nuova partita (stessi giocatori)</button></div></div>
       </div>
     </div>`;
-  bindVoice();
-  $('#copy').onclick = () => { navigator.clipboard.writeText(link).then(() => toast('Link copiato')); };
+  bindToggles();
+  app.querySelectorAll('[data-sfx]').forEach(b => { b.onclick = () => playSfx(b.dataset.sfx, 'Organizzatore'); });
+  $('#copy').onclick = () => { navigator.clipboard.writeText(link).then(() => toast('Link copiato', 2000)); };
   $('#reset').onclick = () => {
     if (!confirm('Ricominciare da zero? I giocatori restano collegati e ricevono cartelle nuove.')) return;
     const prev = S;
-    S = newHostState(prev.code); S.players = prev.players;
+    S = newHostState(prev.code, prev.rules); S.players = prev.players;
     for (const g in grids) delete grids[g];
     for (const cid of Object.keys(S.players)) {
       const k = S.players[cid].cartelle.length || 1; S.players[cid].cartelle = []; addCartelle(cid, k);
@@ -383,25 +475,45 @@ function renderHost() {
     changed(null, null);
   };
 
+  function drawRules() {
+    const started = S.drawn.length > 0;
+    const cb = (id, text, disabled) => `<label style="display:flex;gap:8px;align-items:flex-start;color:inherit;margin:6px 0"><input type="checkbox" data-rule="${id}" ${S.rules[id] ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span>${text}</span></label>`;
+    $('#rules').innerHTML =
+      cb('ambo', '<b>Ambo</b> come primo premio', started) +
+      cb('tombolino', '<b>Tombolino</b> (seconda tombola)', started) +
+      cb('smorfia', '<b>Smorfia napoletana</b> per ogni numero') +
+      cb('trucchi', `<b>Modalità trucchi</b>: i numeri richiesti dai giocatori escono più spesso (fino a ${MAX_BOOST} volte). Lo vedono tutti.`) +
+      (started ? '<p class="muted" style="margin:6px 0 0">Ambo e tombolino si scelgono prima del primo numero.</p>' : '');
+    app.querySelectorAll('[data-rule]').forEach(el => {
+      el.onchange = () => {
+        S.rules[el.dataset.rule] = el.checked;
+        if (el.dataset.rule === 'trucchi') { SFX.play(el.checked ? 'fischio' : 'boing'); toast(el.checked ? '🎩 Modalità trucchi attivata' : 'Modalità trucchi spenta', 2500); }
+        changed(prizes, null);
+      };
+    });
+  }
   function drawMain(animate) {
+    $('#cheatbanner').innerHTML = trucchiBanner(S.rules);
     $('#main').innerHTML = `
       <div class="row" style="justify-content:space-between;margin-bottom:14px">
-        ${ballHtml(S.drawn)}
+        ${ballHtml(S.drawn, S.rules)}
         <div class="row">
           <button class="primary big" id="draw" ${over() || S.drawn.length >= 90 ? 'disabled' : ''}>Estrai</button>
           <button id="undo" ${S.drawn.length ? '' : 'disabled'}>Annulla ultimo</button>
         </div>
       </div>
-      ${over() ? '<div class="banner">🎉 Tombola! Partita finita.</div>' : ''}
-      ${boardHtml(S.drawn, { clickable: !over() })}
-      <p class="muted" style="margin-bottom:0">Usi un sacchetto vero? Clicca il numero uscito sul tabellone invece di premere Estrai.</p>`;
+      ${over() ? '<div class="banner">🎉 Partita finita!</div>' : ''}
+      ${boardHtml(S.drawn, { clickable: !over(), wishes: wishMap() })}
+      <p class="muted" style="margin-bottom:0">Usi un sacchetto vero? Clicca il numero uscito sul tabellone invece di premere Estrai. I numeri con il bordo viola sono stati richiesti.</p>`;
     if (animate) $('#ball').classList.add('pop');
     $('#draw').onclick = () => draw();
     $('#undo').onclick = () => { const prev = prizes; S.drawn.pop(); changed(prev, null); };
     $('#main .board').onclick = e => { const n = e.target.dataset && +e.target.dataset.n; if (n && !over()) draw(n); };
   }
   function drawSide() {
-    $('#prizes').innerHTML = prizesHtml(prizes);
+    $('#prizes').innerHTML = prizesHtml(prizes, S.rules);
+    drawRules();
+    $('#wishes').innerHTML = wishesHtml(wishMap());
     const ps = Object.entries(S.players);
     const now = Date.now();
     $('#players').innerHTML = ps.length
@@ -409,7 +521,7 @@ function renderHost() {
       : '<p class="muted">Nessuno ancora. Manda il link!</p>';
   }
   drawMain(false); drawSide();
-  setInterval(drawSide, 10000);
+  setInterval(() => { $('#players') && drawSide(); }, 10000);
 }
 
 /* ---------- giocatore ---------- */
@@ -434,9 +546,10 @@ function renderPlayer(code) {
     return;
   }
 
-  let cartelle = [], state = null;
+  let cartelle = [], state = null, myWish = null, lastSent = 0;
   app.innerHTML = `
     <div id="pbanner"></div>
+    <div id="cheatbanner"></div>
     <div class="grid2">
       <div>
         <div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:12px">
@@ -446,39 +559,67 @@ function renderPlayer(code) {
       </div>
       <div>
         <div class="panel"><h3>Premi</h3><div id="prizes"></div></div>
+        <div class="panel"><h3>Fammi uscire…</h3>
+          <div class="row"><input id="wishn" type="number" min="1" max="90" placeholder="es. 30" style="width:100px"><button class="primary" id="wish">Chiedi</button><button id="unwish">Ritira</button></div>
+          <p class="muted" id="wishinfo" style="margin:8px 0"></p>
+          <div id="wishes"></div></div>
+        <div class="panel"><h3>Pulsantiera</h3>${soundboardHtml()}</div>
         <div class="panel"><h3>Tabellone</h3><div id="board"></div>
-          <div class="row" style="margin-top:10px">${voiceToggleHtml()}</div></div>
+          <div class="row" style="margin-top:10px">${togglesHtml()}</div></div>
       </div>
     </div>`;
-  bindVoice();
+  bindToggles();
   const hello = () => tx.send({ t: 'hello', cid: me.cid, name: me.name, want: me.want });
   const tx = playerTransport(code, {
     onOpen: hello,
     onMsg: msg => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'hostup') hello();
-      else if (msg.t === 'you') { cartelle = msg.cartelle || []; me.want = cartelle.length; save(key, me); render(false); }
+      else if (msg.t === 'you') { cartelle = msg.cartelle || []; myWish = msg.wish || null; me.want = cartelle.length; save(key, me); render(false); }
+      else if (msg.t === 'sfx') { SFX.play(msg.id); if (SFX.SOUNDS[msg.id]) chip(`${SFX.SOUNDS[msg.id].emoji} ${msg.name}`); }
       else if (msg.t === 'state') {
         const prev = state; state = msg;
         const fresh = prev && msg.drawn.length > prev.drawn.length ? msg.drawn[msg.drawn.length - 1] : null;
+        if (myWish && msg.drawn.includes(myWish)) myWish = null;
         render(!!fresh);
-        if (fresh) speak(String(fresh));
-        if (prev) announceNewPrizes(prev.prizes, msg.prizes);
+        if (fresh) announceNumber(fresh, msg.rules, msg.wishedBy);
+        if (prev) announceNewPrizes(prev.prizes, msg.prizes, msg.rules);
+        if (prev && prev.rules && msg.rules && prev.rules.trucchi !== msg.rules.trucchi) toast(msg.rules.trucchi ? '🎩 Modalità trucchi attivata' : 'Modalità trucchi spenta', 2500);
       }
     },
   });
   $('#more').onclick = () => tx.send({ t: 'more', cid: me.cid });
+  $('#wish').onclick = () => {
+    const n = +$('#wishn').value;
+    if (!(n >= 1 && n <= 90)) { toast('Scegli un numero da 1 a 90', 2000); return; }
+    if (state && state.drawn.includes(n)) { toast(`Il ${n} è già uscito!`, 2000); return; }
+    tx.send({ t: 'wish', cid: me.cid, n }); $('#wishn').value = '';
+  };
+  $('#wishn').onkeydown = e => { if (e.key === 'Enter') $('#wish').click(); };
+  $('#unwish').onclick = () => tx.send({ t: 'wish', cid: me.cid, n: 0 });
+  app.querySelectorAll('[data-sfx]').forEach(b => {
+    b.onclick = () => {
+      if (Date.now() - lastSent < 2500) return;
+      lastSent = Date.now(); tx.send({ t: 'sfx', cid: me.cid, id: b.dataset.sfx });
+    };
+  });
 
   function render(animate) {
     const drawn = state ? state.drawn : [];
     const prizes = state ? state.prizes : {};
+    const rules = state ? state.rules : DEFAULT_RULES;
     const set = new Set(drawn);
-    if (cartelle.length) $('#cartelle').innerHTML = cartelle.map(c => cartellaHtml(c, set, prizes)).join('');
-    $('#ballp').innerHTML = ballHtml(drawn) + (state ? `<div class="muted" style="margin-top:8px">${state.players} giocatori in partita</div>` : '');
+    if (cartelle.length) $('#cartelle').innerHTML = cartelle.map(c => cartellaHtml(c, set, prizes, rules)).join('');
+    $('#ballp').innerHTML = ballHtml(drawn, rules) + (state ? `<div class="muted" style="margin-top:8px">${state.players} giocatori in partita</div>` : '');
     if (animate) $('#ball').classList.add('pop');
-    $('#prizes').innerHTML = prizesHtml(prizes);
-    $('#board').innerHTML = boardHtml(drawn, { small: true });
-    const mine = PRIZES.filter(p => prizes[p.id] && prizes[p.id].winners.some(w => cartelle.some(c => c.n === w.n)));
+    $('#cheatbanner').innerHTML = trucchiBanner(rules);
+    $('#prizes').innerHTML = prizesHtml(prizes, rules);
+    $('#board').innerHTML = boardHtml(drawn, { small: true, wishes: state ? state.wishes : {} });
+    $('#wishes').innerHTML = state ? wishesHtml(state.wishes || {}) : '';
+    $('#wishinfo').textContent = (myWish ? `Hai chiesto il ${myWish}: ${smorfia(myWish)}. ` : 'Puoi chiedere un numero alla volta. ')
+      + (rules.trucchi ? 'Con la modalità trucchi, ogni richiesta lo rende più probabile.' : "Senza la modalità trucchi è solo un desiderio: l'estrazione resta del tutto casuale.");
+    $('#unwish').disabled = !myWish;
+    const mine = prizeList(rules).filter(p => prizes[p.id] && prizes[p.id].winners.some(w => cartelle.some(c => c.n === w.n)));
     $('#pbanner').innerHTML = state && state.over ? `<div class="banner">Partita finita!${mine.length ? ' Hai vinto: ' + mine.map(p => p.label.toLowerCase()).join(', ') + ' 🎉' : ''}</div>`
       : mine.length ? `<div class="banner">Hai vinto: ${mine.map(p => p.label.toLowerCase()).join(', ')} 🎉</div>` : '';
     $('#more').disabled = cartelle.length >= MAX_CARTELLE;
