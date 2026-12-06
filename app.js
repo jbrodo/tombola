@@ -7,7 +7,7 @@
 'use strict';
 
 const PREFIX = 'tombola-remota-it-v1-';
-const VERSION = 3; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
+const VERSION = 4; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
 const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
@@ -147,7 +147,7 @@ function prizesHtml(prizes, rules) {
   return `<ul class="prizes">${prizeList(rules).map(p => {
     const w = prizes[p.id];
     const who = w && w.winners.length
-      ? w.winners.map(x => `${esc(x.name)} <span class="muted">(cart. ${x.n})</span>`).join('<br>') + `<div class="muted">al ${w.at}° numero</div>`
+      ? w.winners.map(x => `${esc(x.name)} <span class="muted">(cart. ${x.n}${x.row != null ? ', riga ' + (x.row + 1) : ''})</span>`).join('<br>') + `<div class="muted">al ${w.at}° numero</div>`
       : 'ancora nessuno';
     return `<li><span class="pname">${p.label}</span><span class="who ${w && w.winners.length ? '' : 'none'}">${who}</span></li>`;
   }).join('')}</ul>`;
@@ -172,7 +172,9 @@ function cartellaHtml(c, drawnSet, prizes, rules) {
   const next = list.find(p => !(prizes[p.id] && prizes[p.id].winners.length));
   let near = '';
   if (next && !(next.id === 'tombolino' && won.some(p => p.id === 'tombola'))) {
-    const missing = next.need === 15 ? 15 - counts.total : next.need - counts.maxRow;
+    const used = new Set(list.flatMap(p => (prizes[p.id] ? prizes[p.id].winners : []).filter(w => w.n === c.n && w.row != null).map(w => w.row)));
+    const free = counts.rows.filter((k, r) => !used.has(r));
+    const missing = next.need === 15 ? 15 - counts.total : (free.length ? next.need - Math.max(...free) : 99);
     if (missing === 1) near = `<span class="badge near">manca 1 per ${next.label.toLowerCase()}</span>`;
   }
   return `<div class="cartella ${won.length ? 'win' : ''}">
@@ -306,7 +308,7 @@ function renderHome() {
     <b>Regole:</b> cartelle da 15 numeri (3 righe da 5). Premi in ordine: <b>ambo</b> (2 numeri sulla stessa riga, facoltativo),
     <b>terno</b> (3), <b>quaterna</b> (4), <b>cinquina</b> (riga completa), <b>tombola</b> (tutti i 15 numeri) e <b>tombolino</b>
     (la seconda tombola, facoltativo). Le vincite sono controllate in automatico: se più cartelle fanno lo stesso premio con lo stesso
-    numero, vincono tutte a pari merito. Per ogni numero estratto compare il significato della <b>smorfia napoletana</b>.
+    numero, vincono tutte a pari merito. Una riga che ha già vinto un premio non vale per i premi successivi: solo la tombola conta tutta la cartella. Per ogni numero estratto compare il significato della <b>smorfia napoletana</b>.
   </div>`;
   const go = q => { location.search = q + EXTRA; };
   const r = $('#resume'); if (r) r.onclick = () => go('?host');
@@ -338,7 +340,7 @@ function renderHost() {
   function computePrizes() {
     const res = {};
     const list = Object.entries(S.cartelle).map(([n, c]) => ({ n: +n, owner: c.owner, from: c.from, grid: gridOf(+n) }));
-    const set = new Set();
+    const set = new Set(), usedRows = new Set();
     S.drawn.forEach((num, i) => {
       set.add(num);
       for (const p of prizeList(S.rules)) {
@@ -348,8 +350,17 @@ function renderHost() {
           if (!res.tombola || i + 1 <= res.tombola.at) continue;
           cands = cands.filter(c => !res.tombola.winners.some(w => w.n === c.n));
         }
-        const winners = cands.filter(c => reached(p, cartellaCounts(c.grid, set)));
-        if (winners.length) res[p.id] = { at: i + 1, winners: winners.map(c => ({ n: c.n, name: (S.players[c.owner] || {}).name || '?' })) };
+        // Regola: una riga che ha già vinto un premio (ambo, terno...) non vale per i premi di riga successivi.
+        // Solo tombola e tombolino contano tutta la cartella.
+        const winners = [];
+        for (const c of cands) {
+          const counts = cartellaCounts(c.grid, set);
+          if (p.need === 15) { if (counts.total >= 15) winners.push({ c, row: null }); continue; }
+          const r = counts.rows.findIndex((k, idx) => k >= p.need && !usedRows.has(c.n + ':' + idx));
+          if (r >= 0) winners.push({ c, row: r });
+        }
+        winners.forEach(w => { if (w.row != null) usedRows.add(w.c.n + ':' + w.row); });
+        if (winners.length) res[p.id] = { at: i + 1, winners: winners.map(w => ({ n: w.c.n, row: w.row, name: (S.players[w.c.owner] || {}).name || '?' })) };
       }
     });
     return res;
