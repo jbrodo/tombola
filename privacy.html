@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy e cookie · Tombola remota</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎲</text></svg>">
+<link rel="stylesheet" href="style.css?v=5">
+</head>
+<body>
+<header class="top"><a href="./" class="brand">🎲 Tombola remota</a><span class="status">Privacy e cookie</span></header>
+<main class="doc">
+<div class="panel">
+<h1>Privacy e cookie</h1>
+<p class="muted">Ultimo aggiornamento: 21 dicembre 2026</p>
+
+<p><b>In breve:</b> il sito non usa cookie, né statistiche, né pubblicità, e non profila nessuno. Salva nel tuo browser solo quello che serve per far funzionare la partita. Per collegare i giocatori passa però dai servizi di terze parti descritti sotto, che vedono il tuo indirizzo IP.</p>
+
+<h2>Chi gestisce il sito</h2>
+<p>Il sito è un progetto gratuito e senza scopo di lucro, pubblicato dal titolare del repository
+<a href="https://github.com/jbrodo/tombola">github.com/jbrodo/tombola</a>. Per domande o richieste sui tuoi dati puoi aprire una segnalazione
+in <a href="https://github.com/jbrodo/tombola/issues">github.com/jbrodo/tombola/issues</a>. La segnalazione è pubblica: non scriverci dati personali.</p>
+
+<h2>Quali dati usa il gioco</h2>
+<ul>
+  <li><b>Il nome che scrivi</b> per entrare in partita, le tue cartelle e i numeri che chiedi. Li vedono l'organizzatore e gli altri giocatori della stessa partita. Puoi usare un soprannome.</li>
+  <li><b>Il tuo indirizzo IP</b>. Serve a far comunicare i browser, e lo ricevono i servizi elencati qui sotto.</li>
+</ul>
+<p>Il gioco non ha un server proprio: la partita è salvata nel browser dell'organizzatore e passa direttamente ai giocatori.
+I dati servono solo a far funzionare il gioco che hai scelto di usare.</p>
+
+<h2>Servizi di terze parti</h2>
+<table>
+  <tr><th>Servizio</th><th>A cosa serve</th><th>Cosa riceve</th></tr>
+  <tr><td>GitHub Pages (GitHub, Inc.)</td><td>Ospita le pagine del sito</td><td>Indirizzo IP e dati tecnici della richiesta, come per qualunque sito. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Informativa di GitHub</a></td></tr>
+  <tr><td>Server PeerJS (0.peerjs.com)</td><td>Mette in contatto organizzatore e giocatori</td><td>Indirizzo IP e un codice casuale di collegamento, non il tuo nome. <a href="https://peerjs.com">peerjs.com</a></td></tr>
+  <tr><td>Server STUN di Google (stun.l.google.com) e TURN di PeerJS</td><td>Aiutano i browser a trovarsi attraverso router e reti</td><td>Indirizzo IP. Il server TURN inoltra i messaggi della partita solo quando il collegamento diretto non riesce.</td></tr>
+  <tr><td>Gli altri partecipanti</td><td>Collegamento diretto (WebRTC) tra il tuo browser e quello dell'organizzatore</td><td>Il browser dell'organizzatore e il tuo si scambiano gli indirizzi IP.</td></tr>
+</table>
+<p>Alcuni di questi servizi possono trovarsi fuori dall'Unione europea.</p>
+
+<h2>Cookie e memoria del browser</h2>
+<p>Il sito <b>non usa cookie</b>. Usa la memoria locale del browser (localStorage), che resta sul tuo dispositivo e non viene inviata a nessuno, solo per:</p>
+<table>
+  <tr><th>Voce salvata</th><th>A cosa serve</th></tr>
+  <tr><td><code>tombola-host</code></td><td>Solo per chi organizza: la partita in corso (codice, numeri estratti, giocatori e cartelle), per poterla riprendere se si ricarica la pagina</td></tr>
+  <tr><td><code>tombola-player-CODICE</code></td><td>Solo per chi gioca: il nome, quante cartelle vuoi e un codice casuale per ritrovarle se ricarichi la pagina</td></tr>
+  <tr><td><code>tombola-voice</code>, <code>tombola-sounds</code></td><td>Le tue scelte: voce e suoni accesi o spenti</td></tr>
+</table>
+<p>Sono strumenti tecnici, necessari al servizio che chiedi, quindi non serve un consenso né un banner. Restano finché non li cancelli.
+Il font Nunito (licenza SIL Open Font License) è incluso nel sito: non viene scaricato da Google Fonts.</p>
+<p><button id="wipe">Cancella i dati salvati da questo sito su questo browser</button> <span id="wiped" class="muted"></span></p>
+
+<h2>I tuoi diritti</h2>
+<p>Secondo il GDPR (Regolamento UE 2016/679) puoi chiedere di accedere ai tuoi dati, correggerli o cancellarli. Puoi anche presentare reclamo al
+<a href="https://www.garanteprivacy.it">Garante per la protezione dei dati personali</a>. I dati della partita stanno nei browser dei partecipanti:
+per cancellarli basta il pulsante qui sopra, oppure chiedere all'organizzatore di iniziare una nuova partita.</p>
+</div>
+</main>
+<footer class="foot"><a href="./">Torna al gioco</a></footer>
+<script>
+document.getElementById('wipe').onclick = () => {
+  let n = 0;
+  for (const st of [localStorage, sessionStorage]) {
+    for (const k of Object.keys(st)) if (k.startsWith('tombola-')) { st.removeItem(k); n++; }
+  }
+  document.getElementById('wiped').textContent = n ? 'Fatto: dati cancellati.' : 'Non c\'era nulla da cancellare.';
+};
+</script>
+</body>
+</html>

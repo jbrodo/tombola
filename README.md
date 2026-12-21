@@ -19,3 +19,8 @@ Limiti: l'organizzatore deve tenere la pagina aperta; in rari casi (reti azienda
 
 ## Pubblicare
 Mettere i file in un repository GitHub e attivare Settings → Pages → "Deploy from a branch" (main, cartella root).
+
+## Licenze e privacy
+- Font **Nunito**, SIL Open Font License 1.1 (`fonts/OFL.txt`): libero anche per uso commerciale, ospitato nel sito (nessuna richiesta a Google Fonts).
+- **PeerJS**: licenza MIT. I suoni sono generati dal codice, senza file audio di terzi.
+- Nessun cookie: solo memoria locale tecnica del browser. Informativa completa in `privacy.html`.

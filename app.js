@@ -7,7 +7,7 @@
 'use strict';
 
 const PREFIX = 'tombola-remota-it-v1-';
-const VERSION = 4; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
+const VERSION = 5; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
 const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
