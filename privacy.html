@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Privacy e cookie · Tombola remota</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎲</text></svg>">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top"><a href="./" class="brand">🎲 Tombola remota</a><span class="status">Privacy e cookie</span></header>
@@ -40,6 +40,13 @@ e non raccoglie dati per altri scopi.</p>
   <li><b>Registri tecnici dell'hosting (GitHub Pages):</b> legittimo interesse a tenere il sito disponibile e sicuro (art. 6, par. 1, lett. f).</li>
 </ul>
 <p>Non ci sono decisioni automatizzate né profilazione.</p>
+
+<h2>Quando partono i collegamenti</h2>
+<ul>
+  <li><b>Aprendo il sito</b>, anche da un link di invito, la pagina scarica solo i propri file da GitHub Pages: niente PeerJS, niente Google, niente font o stili esterni.</li>
+  <li><b>Quando premi "Crea partita", "Riprendi partita" o "Entra in partita"</b>, il browser si collega al server PeerJS e, per trovare gli altri giocatori, ai server STUN/TURN indicati sotto.
+  Se hai già un nome salvato per quella partita, il collegamento riparte da solo quando riapri il suo link.</li>
+</ul>
 
 <h2>Servizi di terze parti</h2>
 <table>
@@ -78,11 +85,17 @@ e non raccoglie dati per altri scopi.</p>
   <tr><td><code>tombola-host</code></td><td>Solo per chi organizza: la partita in corso (codice, numeri estratti, giocatori e cartelle), per poterla riprendere se si ricarica la pagina</td></tr>
   <tr><td><code>tombola-player-CODICE</code></td><td>Solo per chi gioca: il nome, quante cartelle vuoi e un codice casuale per ritrovarle se ricarichi la pagina</td></tr>
   <tr><td><code>tombola-voice</code>, <code>tombola-sounds</code></td><td>Le tue scelte: voce e suoni accesi o spenti</td></tr>
+  <tr><td><code>tombola-notice</code></td><td>Ricorda che hai chiuso l'avviso sulla privacy, per non mostrartelo di nuovo</td></tr>
   <tr><td><code>tombola-touched</code></td><td>La data dell'ultimo utilizzo di ciascuna voce, per cancellarla da sola dopo 30 giorni</td></tr>
 </table>
 <p>Sono strumenti tecnici, necessari al servizio che chiedi, quindi non serve un consenso né un banner. Ogni voce si cancella da sola dopo 30 giorni senza essere usata.
-Il font Nunito (licenza SIL Open Font License) è incluso nel sito: non viene scaricato da Google Fonts.</p>
+Il font Nunito (licenza SIL Open Font License) e gli stili sono inclusi nel sito: non vengono scaricati da Google Fonts o da altri servizi.</p>
 <p><button id="wipe">Cancella i dati salvati da questo sito su questo browser</button> <span id="wiped" class="muted"></span></p>
+
+<h2>Lettura ad alta voce</h2>
+<p>È spenta finché non la attivi. Usa le voci del tuo dispositivo e, quando c'è, ne sceglie una installata sul dispositivo. Alcuni browser offrono anche voci che
+leggono il testo sui server del produttore (per esempio le voci "Google" di Chrome): con quelle il gioco fa leggere solo numeri, smorfia e nomi dei premi,
+mai i nomi dei giocatori.</p>
 
 <h2>I tuoi diritti</h2>
 <p>Secondo il GDPR (Regolamento UE 2016/679) puoi chiedere di accedere ai tuoi dati, correggerli o cancellarli. Puoi anche presentare reclamo al
@@ -91,6 +104,6 @@ per cancellarli basta il pulsante qui sopra, oppure chiedere all'organizzatore d
 </div>
 </main>
 <footer class="foot"><a href="./">Torna al gioco</a></footer>
-<script src="privacy.js?v=6"></script>
+<script src="privacy.js?v=7"></script>
 </body>
 </html>

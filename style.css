@@ -102,3 +102,18 @@ label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px
 :focus-visible { outline: 3px solid #1d5fd1; outline-offset: 2px; }
 .board .n:focus-visible { outline: 3px solid #1d5fd1; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* utilità (al posto degli stili in linea, così la regola di sicurezza non deve permetterli) */
+.m0 { margin: 0; } .mb0 { margin-bottom: 0; } .my8 { margin: 8px 0; }
+.mt6 { margin-top: 6px; } .mt8 { margin-top: 8px; } .mt10 { margin-top: 10px; } .mt12 { margin-top: 12px; } .mt16 { margin-top: 16px; }
+.mb12 { margin-bottom: 12px; } .mb14 { margin-bottom: 14px; }
+.w100 { width: 100px; } .wfull { width: 100%; } .codeinput { text-transform: uppercase; width: 140px; }
+.narrow { max-width: 460px; margin: 20px auto; } .between { justify-content: space-between; }
+.grow240 { flex: 1; min-width: 240px; } .grow140 { flex: 1; min-width: 140px; }
+label.toggle { display: inline-flex; gap: 6px; align-items: center; margin: 0; color: inherit; }
+label.rulelabel { display: flex; gap: 8px; align-items: flex-start; color: inherit; margin: 6px 0; }
+.hidden { display: none !important; }
+.small { font-size: 13px; }
+.notice { position: fixed; left: 12px; right: 12px; bottom: 12px; max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 12px 16px; display: flex; gap: 14px; align-items: center; z-index: 20; font-size: 14px; }
+.notice p { margin: 0; flex: 1; }
+@media (max-width: 600px) { .notice { flex-direction: column; align-items: stretch; } }

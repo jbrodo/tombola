@@ -7,7 +7,7 @@
 'use strict';
 
 const PREFIX = 'tombola-remota-it-v1-';
-const VERSION = 6; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
+const VERSION = 7; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
 const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
@@ -74,14 +74,16 @@ function touch(k) {
 }
 function purgeOld() {
   try {
-    const now = Date.now(), m = JSON.parse(localStorage.getItem('tombola-touched') || '{}');
+    const now = Date.now(), raw = localStorage.getItem('tombola-touched'), m = JSON.parse(raw || '{}');
     const keys = Object.keys(localStorage).filter(k => k.startsWith('tombola-') && k !== 'tombola-touched');
+    if (!keys.length && raw === null) return; // niente salvato: non scrive nulla
     for (const k of keys) {
       if (!m[k]) m[k] = now;
       else if (now - m[k] > TTL_MS) { localStorage.removeItem(k); delete m[k]; }
     }
     for (const k of Object.keys(m)) if (!keys.includes(k)) delete m[k];
-    localStorage.setItem('tombola-touched', JSON.stringify(m));
+    if (!keys.length) localStorage.removeItem('tombola-touched');
+    else if (JSON.stringify(m) !== raw) localStorage.setItem('tombola-touched', JSON.stringify(m));
   } catch {}
 }
 purgeOld();
@@ -112,13 +114,22 @@ function cartellaCounts(grid, drawnSet) {
 
 /* ---------- voce ---------- */
 let voiceOn = load('tombola-voice') === true;
-function speak(text) {
+// Si preferisce una voce installata sul dispositivo. Alcune voci (per esempio quelle "Google" di Chrome) leggono il testo
+// sui server del produttore: con quelle si leggono solo numeri, smorfia e premi, mai i nomi dei giocatori.
+function itVoice() {
+  const vs = speechSynthesis.getVoices().filter(v => /^it/i.test(v.lang));
+  return vs.find(v => v.localService) || vs[0] || null;
+}
+function speak(text, { names = '' } = {}) {
   if (!voiceOn || !('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 0.95;
+  const v = itVoice();
+  const local = !v || v.localService;
+  const u = new SpeechSynthesisUtterance(names && local ? `${text} ${names}` : text);
+  u.lang = 'it-IT'; u.rate = 0.95; if (v) u.voice = v;
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 function togglesHtml() {
-  const cb = (id, on, text) => `<label style="display:inline-flex;gap:6px;align-items:center;margin:0;color:inherit"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${text}</label>`;
+  const cb = (id, on, text) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${text}</label>`;
   return cb('voice', voiceOn, 'Leggi i numeri ad alta voce') + cb('sounds', SFX.on(), 'Suoni');
 }
 function bindToggles() {
@@ -169,10 +180,10 @@ function ballHtml(drawn, rules) {
   const sm = last && rules && rules.smorfia ? `<div class="smorfia">${esc(smorfia(last))}</div>` : '';
   return `<div class="row">
     <div class="ball" id="ball" role="img" aria-label="${last ? 'Ultimo numero uscito: ' + last : 'Nessun numero ancora uscito'}">${last ?? '–'}</div>
-    <div style="flex:1;min-width:140px">
+    <div class="grow140">
       ${sm}
       <div class="muted">Estratti ${drawn.length} su 90</div>
-      <div class="lastfew" style="margin-top:6px" aria-label="Numeri precedenti">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>
+      <div class="lastfew mt6" aria-label="Numeri precedenti">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>
     </div></div>`;
 }
 function prizesHtml(prizes, rules) {
@@ -186,12 +197,12 @@ function prizesHtml(prizes, rules) {
 }
 function wishesHtml(wishes) {
   const nums = Object.keys(wishes).map(Number).sort((a, b) => wishes[b].length - wishes[a].length || a - b);
-  if (!nums.length) return '<p class="muted" style="margin:0">Nessuna richiesta.</p>';
+  if (!nums.length) return '<p class="muted m0">Nessuna richiesta.</p>';
   return `<ul class="players">${nums.map(n => `<li><span><b>${n}</b> <span class="muted">${esc(smorfia(n))}</span></span><span class="muted">${wishes[n].map(esc).join(', ')}</span></li>`).join('')}</ul>`;
 }
 function soundboardHtml() {
   return `<div class="soundboard">${SFX.BOARD.map(id => `<button type="button" data-sfx="${id}">${'<span aria-hidden="true">' + SFX.SOUNDS[id].emoji + '</span>'}<span>${esc(SFX.SOUNDS[id].label)}</span></button>`).join('')}</div>
-    <p class="muted" style="margin:8px 0 0">I suoni li sentono tutti i giocatori.</p>`;
+    <p class="muted mt8 mb0">I suoni li sentono tutti i giocatori.</p>`;
 }
 function trucchiBanner(rules) {
   return rules && rules.trucchi
@@ -225,7 +236,7 @@ function announceNewPrizes(before, after, rules) {
       any = p.id;
       const names = a.winners.map(w => `${w.name} (cartella ${w.n})`).join(', ');
       toast(`🎉 ${p.label.toUpperCase()}! ${names}`);
-      setTimeout(() => speak(`${p.label}! ${a.winners.map(w => w.name).join(' e ')}`), 1200);
+      setTimeout(() => speak(`${p.label}!`, { names: a.winners.map(w => w.name).join(' e ') }), 1200);
     }
   }
   if (any === 'tombola' || any === 'tombolino') { SFX.play('trombetta'); setTimeout(() => SFX.play('applausi'), 900); }
@@ -241,6 +252,16 @@ function announceNumber(n, rules, wishedBy) {
 }
 
 /* ---------- trasporto ---------- */
+// PeerJS si carica solo quando si crea o si entra in una partita: aprire il sito non avvia nessun collegamento.
+let peerLib = null;
+function loadPeer() {
+  return peerLib || (peerLib = new Promise((ok, ko) => {
+    const sc = document.createElement('script');
+    sc.src = 'peerjs.min.js?v=' + VERSION; sc.onload = () => ok(); sc.onerror = () => { peerLib = null; ko(); };
+    document.head.appendChild(sc);
+  }));
+}
+
 function hostTransport(code, h) {
   if (LOCAL) {
     const bc = new BroadcastChannel('tombola-' + code);
@@ -274,7 +295,8 @@ function hostTransport(code, h) {
       }
     });
   }
-  start();
+  setStatus('Connessione…');
+  loadPeer().then(start, () => setStatus('🟠 Impossibile caricare il collegamento'));
   const sendTo = (conn, msg) => { if (conn.open) try { conn.send(msg); } catch {} };
   return {
     send: (id, msg) => { const c = conns.get(id); if (c) sendTo(c, msg); },
@@ -306,14 +328,17 @@ function playerTransport(code, h) {
     conn.on('close', () => { if (mine !== conn) return; setStatus('🟠 Connessione persa, riprovo…'); retry(); });
     conn.on('error', () => retry());
   }
-  peer = new Peer(PEER_OPTS);
-  peer.on('open', connect);
-  peer.on('disconnected', () => { setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000); });
-  peer.on('error', e => {
-    if (e.type === 'peer-unavailable') setStatus('🟠 Organizzatore non raggiungibile, riprovo…');
-    else setStatus('🟠 Problema di rete (' + e.type + '), riprovo…');
-    retry();
-  });
+  setStatus('Connessione…');
+  loadPeer().then(() => {
+    peer = new Peer(PEER_OPTS);
+    peer.on('open', connect);
+    peer.on('disconnected', () => { setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000); });
+    peer.on('error', e => {
+      if (e.type === 'peer-unavailable') setStatus('🟠 Organizzatore non raggiungibile, riprovo…');
+      else setStatus('🟠 Problema di rete (' + e.type + '), riprovo…');
+      retry();
+    });
+  }, () => setStatus('🟠 Impossibile caricare il collegamento'));
   setInterval(() => {
     if (conn && conn.open) { try { conn.send({ t: 'ping' }); } catch {} }
     if (Date.now() - lastMsg > 30000) { lastMsg = Date.now(); setStatus('🟠 Nessuna risposta, riprovo…'); connect(); }
@@ -336,7 +361,7 @@ function renderHome() {
     <div class="panel">
       <h2>Partecipa</h2>
       <p class="muted">Inserisci il codice che ti ha dato l'organizzatore, oppure apri direttamente il suo link.</p>
-      <div class="row"><input id="code" placeholder="CODICE" maxlength="6" aria-label="Codice della partita" style="text-transform:uppercase;width:140px"><button class="primary" id="join">Entra</button></div>
+      <div class="row"><input class="codeinput" id="code" placeholder="CODICE" maxlength="6" aria-label="Codice della partita"><button class="primary" id="join">Entra</button></div>
     </div>
   </div>
   <div class="panel muted">
@@ -487,9 +512,9 @@ function renderHost() {
 
   const link = location.origin + location.pathname + '?g=' + S.code + EXTRA;
   app.innerHTML = `
-    <div class="panel row" style="justify-content:space-between">
+    <div class="panel row between">
       <div><div class="muted">Codice partita</div><div class="code">${esc(S.code)}</div></div>
-      <div style="flex:1;min-width:240px"><div class="muted">Link da mandare ai giocatori</div><div class="link" id="link">${esc(link)}</div></div>
+      <div class="grow240"><div class="muted">Link da mandare ai giocatori</div><div class="link" id="link">${esc(link)}</div></div>
       <button id="copy">Copia link</button>
     </div>
     <div id="cheatbanner"></div>
@@ -504,7 +529,7 @@ function renderHost() {
         <div class="panel"><h3>Giocatori</h3><div id="players"></div></div>
         <div class="panel"><h3>Pulsantiera</h3>${soundboardHtml()}</div>
         <div class="panel"><div class="row">${togglesHtml()}</div>
-          <div class="row" style="margin-top:10px"><button id="reset">Nuova partita (stessi giocatori)</button></div></div>
+          <div class="row mt10"><button id="reset">Nuova partita (stessi giocatori)</button></div></div>
       </div>
     </div>`;
   bindToggles();
@@ -524,13 +549,13 @@ function renderHost() {
 
   function drawRules() {
     const started = S.drawn.length > 0;
-    const cb = (id, text, disabled) => `<label style="display:flex;gap:8px;align-items:flex-start;color:inherit;margin:6px 0"><input type="checkbox" data-rule="${id}" ${S.rules[id] ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span>${text}</span></label>`;
+    const cb = (id, text, disabled) => `<label class="rulelabel"><input type="checkbox" data-rule="${id}" ${S.rules[id] ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span>${text}</span></label>`;
     $('#rules').innerHTML =
       cb('ambo', '<b>Ambo</b> come primo premio', started) +
       cb('tombolino', '<b>Tombolino</b> (seconda tombola)', started) +
       cb('smorfia', '<b>Smorfia napoletana</b> per ogni numero') +
       cb('trucchi', `<b>Modalità trucchi</b>: i numeri richiesti dai giocatori escono più spesso (fino a ${MAX_BOOST} volte). Lo vedono tutti.`) +
-      (started ? '<p class="muted" style="margin:6px 0 0">Ambo e tombolino si scelgono prima del primo numero.</p>' : '');
+      (started ? '<p class="muted mt6 mb0">Ambo e tombolino si scelgono prima del primo numero.</p>' : '');
     app.querySelectorAll('[data-rule]').forEach(el => {
       el.onchange = () => {
         S.rules[el.dataset.rule] = el.checked;
@@ -542,7 +567,7 @@ function renderHost() {
   function drawMain(animate) {
     $('#cheatbanner').innerHTML = trucchiBanner(S.rules);
     $('#main').innerHTML = `
-      <div class="row" style="justify-content:space-between;margin-bottom:14px">
+      <div class="row between mb14">
         ${ballHtml(S.drawn, S.rules)}
         <div class="row">
           <button class="primary big" id="draw" ${over() || S.drawn.length >= 90 ? 'disabled' : ''}>Estrai</button>
@@ -551,7 +576,7 @@ function renderHost() {
       </div>
       ${over() ? '<div class="banner">🎉 Partita finita!</div>' : ''}
       ${boardHtml(S.drawn, { clickable: !over(), wishes: wishMap() })}
-      <p class="muted" style="margin-bottom:0">Usi un sacchetto vero? Clicca il numero uscito sul tabellone invece di premere Estrai. I numeri con il bordo viola sono stati richiesti.</p>`;
+      <p class="muted mb0">Usi un sacchetto vero? Clicca il numero uscito sul tabellone invece di premere Estrai. I numeri con il bordo viola sono stati richiesti.</p>`;
     if (animate) $('#ball').classList.add('pop');
     $('#draw').onclick = () => draw();
     $('#undo').onclick = () => { const prev = prizes; S.drawn.pop(); changed(prev, null); };
@@ -576,12 +601,13 @@ function renderPlayer(code) {
   const key = 'tombola-player-' + code;
   let me = load(key);
   if (!me || !me.name) {
-    app.innerHTML = `<div class="panel" style="max-width:460px;margin:20px auto">
+    app.innerHTML = `<div class="panel narrow">
       <h2>Partita ${esc(code)}</h2>
-      <label for="name">Il tuo nome</label><input id="name" maxlength="24" style="width:100%" autocomplete="nickname">
-      <label for="want" style="margin-top:12px">Quante cartelle vuoi?</label>
+      <label for="name">Il tuo nome</label><input class="wfull" id="name" maxlength="24" autocomplete="nickname">
+      <label class="mt12" for="want">Quante cartelle vuoi?</label>
       <select id="want">${[1, 2, 3, 4, 5, 6].map(i => `<option>${i}</option>`).join('')}</select>
-      <div style="margin-top:16px"><button class="primary" id="enter">Entra in partita</button></div>
+      <div class="mt16"><button class="primary" id="enter">Entra in partita</button></div>
+      <p class="muted small">Quando crei o entri in una partita, il browser si collega a PeerJS e a un server di Google per trovare gli altri giocatori: vedono il tuo indirizzo IP. <a href="privacy.html">Informativa</a></p>
     </div>`;
     $('#name').focus();
     $('#enter').onclick = () => {
@@ -599,20 +625,20 @@ function renderPlayer(code) {
     <div id="cheatbanner"></div>
     <div class="grid2">
       <div>
-        <div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:12px">
-          <h2 style="margin:0">Ciao ${esc(me.name)}</h2>
+        <div class="panel"><div class="row between mb12">
+          <h2 class="m0">Ciao ${esc(me.name)}</h2>
           <button id="more">+ Aggiungi cartella</button></div><div id="ballp"></div></div>
         <div class="cartelle" id="cartelle"><p class="muted">In attesa delle cartelle dall'organizzatore…</p></div>
       </div>
       <div>
         <div class="panel"><h3>Premi</h3><div id="prizes"></div></div>
         <div class="panel"><h3>Fammi uscire…</h3>
-          <div class="row"><input id="wishn" type="number" min="1" max="90" placeholder="es. 30" style="width:100px"><button class="primary" id="wish">Chiedi</button><button id="unwish">Ritira</button></div>
-          <p class="muted" id="wishinfo" style="margin:8px 0"></p>
+          <div class="row"><input class="w100" id="wishn" type="number" min="1" max="90" placeholder="es. 30"><button class="primary" id="wish">Chiedi</button><button id="unwish">Ritira</button></div>
+          <p class="muted my8" id="wishinfo"></p>
           <div id="wishes"></div></div>
         <div class="panel"><h3>Pulsantiera</h3>${soundboardHtml()}</div>
         <div class="panel"><h3>Tabellone</h3><div id="board"></div>
-          <div class="row" style="margin-top:10px">${togglesHtml()}</div></div>
+          <div class="row mt10">${togglesHtml()}</div></div>
       </div>
     </div>`;
   bindToggles();
@@ -660,7 +686,7 @@ function renderPlayer(code) {
     const rules = (state && state.rules) || DEFAULT_RULES;
     const set = new Set(drawn);
     if (cartelle.length) $('#cartelle').innerHTML = cartelle.map(c => cartellaHtml(c, set, prizes, rules)).join('');
-    $('#ballp').innerHTML = ballHtml(drawn, rules) + (state ? `<div class="muted" style="margin-top:8px">${state.players} giocatori in partita</div>` : '');
+    $('#ballp').innerHTML = ballHtml(drawn, rules) + (state ? `<div class="muted mt8">${state.players} giocatori in partita</div>` : '');
     if (animate) $('#ball').classList.add('pop');
     $('#cheatbanner').innerHTML = (state && state.v !== VERSION
       ? `<div class="banner warn">⚠️ L'organizzatore sta usando una versione ${state.v > VERSION ? 'più nuova' : 'vecchia'} della pagina: ${state.v > VERSION ? 'ricarica la tua pagina' : 'deve ricaricarla'} (Ctrl+Shift+R, o chiudere e riaprire sul telefono). Finché non lo fa, richieste e suoni non funzionano.</div>` : '') + trucchiBanner(rules);
@@ -677,6 +703,19 @@ function renderPlayer(code) {
   }
   render(false);
 }
+
+/* ---------- avviso informativo (non è un consenso: il sito non usa cookie né traccia) ---------- */
+function showNotice() {
+  if (load('tombola-notice')) return;
+  const n = document.createElement('div');
+  n.className = 'notice'; n.setAttribute('role', 'region'); n.setAttribute('aria-label', 'Avviso sulla privacy');
+  n.innerHTML = `<p>🍪 Questo sito <b>non usa cookie</b>, né statistiche, né pubblicità. Salva nel browser solo i dati tecnici della partita,
+    che si cancellano da soli dopo 30 giorni. Quando crei o entri in una partita, il browser si collega a PeerJS e a un server di Google,
+    che vedono il tuo indirizzo IP. <a href="privacy.html">Leggi l'informativa</a></p><button type="button" class="primary">Ho capito</button>`;
+  n.querySelector('button').onclick = () => { save('tombola-notice', 1); n.remove(); };
+  document.body.appendChild(n);
+}
+showNotice();
 
 /* ---------- avvio ---------- */
 if (params.has('host')) renderHost();
