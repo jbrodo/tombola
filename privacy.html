@@ -27,7 +27,16 @@ in <a href="https://github.com/jbrodo/tombola/issues">github.com/jbrodo/tombola/
   <li><b>Il tuo indirizzo IP</b>. Serve a far comunicare i browser, e lo ricevono i servizi elencati qui sotto.</li>
 </ul>
 <p>Il gioco non ha un server proprio: la partita è salvata nel browser dell'organizzatore e passa direttamente ai giocatori.
-I dati servono solo a far funzionare il gioco che hai scelto di usare.</p>
+I dati servono solo a far funzionare il gioco che hai scelto di usare. Il sito è un prototipo dimostrativo (proof of concept): non vende nulla
+e non raccoglie dati per altri scopi.</p>
+
+<h2>Perché possiamo usarli (base giuridica)</h2>
+<ul>
+  <li><b>Nome, cartelle, numeri chiesti e indirizzo IP per il collegamento:</b> servono a fornirti il gioco che hai chiesto di usare
+  (art. 6, par. 1, lett. b del GDPR). Il nome è necessario per entrare in partita, ma puoi usare un soprannome.</li>
+  <li><b>Registri tecnici dell'hosting (GitHub Pages):</b> legittimo interesse a tenere il sito disponibile e sicuro (art. 6, par. 1, lett. f).</li>
+</ul>
+<p>Non ci sono decisioni automatizzate né profilazione.</p>
 
 <h2>Servizi di terze parti</h2>
 <table>
@@ -37,7 +46,27 @@ I dati servono solo a far funzionare il gioco che hai scelto di usare.</p>
   <tr><td>Server STUN di Google (stun.l.google.com) e TURN di PeerJS</td><td>Aiutano i browser a trovarsi attraverso router e reti</td><td>Indirizzo IP. Il server TURN inoltra i messaggi della partita solo quando il collegamento diretto non riesce.</td></tr>
   <tr><td>Gli altri partecipanti</td><td>Collegamento diretto (WebRTC) tra il tuo browser e quello dell'organizzatore</td><td>Il browser dell'organizzatore e il tuo si scambiano gli indirizzi IP.</td></tr>
 </table>
-<p>Alcuni di questi servizi possono trovarsi fuori dall'Unione europea.</p>
+<h2>Dati fuori dall'Unione europea</h2>
+<ul>
+  <li><b>GitHub</b> tratta i dati negli Stati Uniti e in altri paesi. Dichiara di aderire all'EU-U.S. Data Privacy Framework e di usare le clausole contrattuali
+  standard della Commissione europea dove servono (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">informativa di GitHub</a>).</li>
+  <li><b>Google</b> (server STUN): Google LLC dichiara di aderire all'EU-U.S. Data Privacy Framework e di usare le clausole contrattuali standard
+  (<a href="https://policies.google.com/privacy/frameworks">quadri giuridici per i trasferimenti di dati</a>).</li>
+  <li><b>PeerJS</b> (server di contatto e TURN): è un progetto open source gratuito. Il servizio pubblico non indica né chi lo gestisce né dove si trovano i server,
+  e non pubblica garanzie per i trasferimenti. Per questo il nome che scrivi non passa mai da PeerJS: riceve solo l'indirizzo IP e un codice casuale.</li>
+</ul>
+
+<h2>Per quanto tempo</h2>
+<table>
+  <tr><th>Dove</th><th>Quanto restano i dati</th></tr>
+  <tr><td>Il tuo browser e quello dell'organizzatore</td><td>Finché non li cancelli (pulsante qui sotto o impostazioni del browser) o finché l'organizzatore non inizia una nuova partita</td></tr>
+  <tr><td>Server di contatto PeerJS</td><td>Il software PeerJS tiene IP e codice casuale solo in memoria durante il collegamento e, con le impostazioni predefinite, li elimina 60 secondi
+  dopo la disconnessione (<a href="https://github.com/peers/peerjs-server/blob/master/PRIVACY.md">informativa del software PeerServer</a>). Chi gestisce il servizio pubblico non dichiara altro.</td></tr>
+  <tr><td>Server TURN di PeerJS</td><td>Non dichiarato.</td></tr>
+  <tr><td>GitHub Pages</td><td>GitHub registra l'IP dei visitatori per sicurezza (<a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">documentazione di GitHub Pages</a>) e non indica un periodo preciso:
+  li conserva per il tempo necessario agli scopi indicati nella sua informativa.</td></tr>
+  <tr><td>Google (STUN)</td><td>Google non pubblica un'informativa specifica per i server STUN: vale l'<a href="https://policies.google.com/privacy">informativa privacy di Google</a>.</td></tr>
+</table>
 
 <h2>Cookie e memoria del browser</h2>
 <p>Il sito <b>non usa cookie</b>. Usa la memoria locale del browser (localStorage), che resta sul tuo dispositivo e non viene inviata a nessuno, solo per:</p>
