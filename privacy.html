@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Privacy e cookie · Tombola remota</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎲</text></svg>">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header class="top"><a href="./" class="brand">🎲 Tombola remota</a><span class="status">Privacy e cookie</span></header>
@@ -60,7 +62,7 @@ e non raccoglie dati per altri scopi.</p>
 <h2>Per quanto tempo</h2>
 <table>
   <tr><th>Dove</th><th>Quanto restano i dati</th></tr>
-  <tr><td>Il tuo browser e quello dell'organizzatore</td><td>Finché non li cancelli (pulsante qui sotto o impostazioni del browser) o finché l'organizzatore non inizia una nuova partita</td></tr>
+  <tr><td>Il tuo browser e quello dell'organizzatore</td><td>Al massimo 30 giorni dall'ultimo utilizzo: poi la pagina li cancella da sola alla visita successiva. Puoi cancellarli prima con il pulsante qui sotto o dalle impostazioni del browser. Una nuova partita sostituisce quella precedente.</td></tr>
   <tr><td>Server di contatto PeerJS</td><td>Il software PeerJS tiene IP e codice casuale solo in memoria durante il collegamento e, con le impostazioni predefinite, li elimina 60 secondi
   dopo la disconnessione (<a href="https://github.com/peers/peerjs-server/blob/master/PRIVACY.md">informativa del software PeerServer</a>). Chi gestisce il servizio pubblico non dichiara altro.</td></tr>
   <tr><td>Server TURN di PeerJS</td><td>Non dichiarato.</td></tr>
@@ -76,8 +78,9 @@ e non raccoglie dati per altri scopi.</p>
   <tr><td><code>tombola-host</code></td><td>Solo per chi organizza: la partita in corso (codice, numeri estratti, giocatori e cartelle), per poterla riprendere se si ricarica la pagina</td></tr>
   <tr><td><code>tombola-player-CODICE</code></td><td>Solo per chi gioca: il nome, quante cartelle vuoi e un codice casuale per ritrovarle se ricarichi la pagina</td></tr>
   <tr><td><code>tombola-voice</code>, <code>tombola-sounds</code></td><td>Le tue scelte: voce e suoni accesi o spenti</td></tr>
+  <tr><td><code>tombola-touched</code></td><td>La data dell'ultimo utilizzo di ciascuna voce, per cancellarla da sola dopo 30 giorni</td></tr>
 </table>
-<p>Sono strumenti tecnici, necessari al servizio che chiedi, quindi non serve un consenso né un banner. Restano finché non li cancelli.
+<p>Sono strumenti tecnici, necessari al servizio che chiedi, quindi non serve un consenso né un banner. Ogni voce si cancella da sola dopo 30 giorni senza essere usata.
 Il font Nunito (licenza SIL Open Font License) è incluso nel sito: non viene scaricato da Google Fonts.</p>
 <p><button id="wipe">Cancella i dati salvati da questo sito su questo browser</button> <span id="wiped" class="muted"></span></p>
 
@@ -88,14 +91,6 @@ per cancellarli basta il pulsante qui sopra, oppure chiedere all'organizzatore d
 </div>
 </main>
 <footer class="foot"><a href="./">Torna al gioco</a></footer>
-<script>
-document.getElementById('wipe').onclick = () => {
-  let n = 0;
-  for (const st of [localStorage, sessionStorage]) {
-    for (const k of Object.keys(st)) if (k.startsWith('tombola-')) { st.removeItem(k); n++; }
-  }
-  document.getElementById('wiped').textContent = n ? 'Fatto: dati cancellati.' : 'Non c\'era nulla da cancellare.';
-};
-</script>
+<script src="privacy.js?v=6"></script>
 </body>
 </html>

@@ -20,7 +20,13 @@ Limiti: l'organizzatore deve tenere la pagina aperta; in rari casi (reti azienda
 ## Pubblicare
 Mettere i file in un repository GitHub e attivare Settings → Pages → "Deploy from a branch" (main, cartella root).
 
-## Licenze e privacy
-- Font **Nunito**, SIL Open Font License 1.1 (`fonts/OFL.txt`): libero anche per uso commerciale, ospitato nel sito (nessuna richiesta a Google Fonts).
-- **PeerJS**: licenza MIT. I suoni sono generati dal codice, senza file audio di terzi.
-- Nessun cookie: solo memoria locale tecnica del browser. Informativa completa in `privacy.html`.
+## Licenze, privacy e sicurezza
+- Codice del progetto: licenza **MIT** (`LICENSE`).
+- **PeerJS** (MIT) e le librerie incluse in `peerjs.min.js` (peerjs-js-binarypack, eventemitter3, sdp: MIT; webrtc-adapter: BSD-3-Clause): testi in `licenses/`.
+- Font **Nunito**, SIL Open Font License 1.1 (`fonts/OFL.txt`), ospitato nel sito (nessuna richiesta a Google Fonts).
+- I suoni sono generati dal codice, senza file audio di terzi.
+- Nessun cookie: solo memoria locale tecnica del browser, che si cancella da sola dopo 30 giorni senza uso. Informativa in `privacy.html`.
+- Regola di sicurezza (Content-Security-Policy) nelle pagine: si caricano solo file del sito, e ci si collega solo al sito e al server PeerJS.
+- Accessibilità: annunci per i lettori di schermo, tabellone usabile da tastiera, contrasti migliorati, animazioni ridotte se richiesto dal sistema.
+
+Per provare con un PeerServer locale: `?server=127.0.0.1:8765/peer` (stessa origine della pagina, così la regola di sicurezza lo permette).

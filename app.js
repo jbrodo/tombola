@@ -7,11 +7,11 @@
 'use strict';
 
 const PREFIX = 'tombola-remota-it-v1-';
-const VERSION = 5; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
+const VERSION = 6; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
 const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
-const PEER_OPTS = params.get('server') ? (([host, port]) => ({ host, port: +port, path: '/', secure: false }))(params.get('server').split(':')) : {};
+const PEER_OPTS = params.get('server') ? (([hp, ...p]) => { const [host, port] = hp.split(':'); return { host, port: +port, path: '/' + p.join('/'), secure: false }; })(params.get('server').split('/')) : {};
 const EXTRA = (LOCAL ? '&local' : '') + (params.get('server') ? '&server=' + params.get('server') : '');
 const SMORFIA = window.SMORFIA || [];
 const SFX = window.SFX;
@@ -64,7 +64,27 @@ function shuffle(arr, rng) {
 // In modalità prova i giocatori usano sessionStorage, così più schede dello stesso browser sono giocatori diversi.
 const store = k => (LOCAL && k.startsWith('tombola-player-') ? sessionStorage : localStorage);
 const load = k => { try { return JSON.parse(store(k).getItem(k)); } catch { return null; } };
-const save = (k, v) => store(k).setItem(k, JSON.stringify(v));
+const save = (k, v) => { store(k).setItem(k, JSON.stringify(v)); touch(k); };
+
+/* Cancellazione automatica: ogni dato salvato da questo sito sparisce da solo
+ * dopo 30 giorni senza essere usato. 'tombola-touched' ricorda quando è stato usato l'ultima volta. */
+const TTL_MS = 30 * 24 * 60 * 60 * 1000;
+function touch(k) {
+  try { const m = JSON.parse(localStorage.getItem('tombola-touched') || '{}'); m[k] = Date.now(); localStorage.setItem('tombola-touched', JSON.stringify(m)); } catch {}
+}
+function purgeOld() {
+  try {
+    const now = Date.now(), m = JSON.parse(localStorage.getItem('tombola-touched') || '{}');
+    const keys = Object.keys(localStorage).filter(k => k.startsWith('tombola-') && k !== 'tombola-touched');
+    for (const k of keys) {
+      if (!m[k]) m[k] = now;
+      else if (now - m[k] > TTL_MS) { localStorage.removeItem(k); delete m[k]; }
+    }
+    for (const k of Object.keys(m)) if (!keys.includes(k)) delete m[k];
+    localStorage.setItem('tombola-touched', JSON.stringify(m));
+  } catch {}
+}
+purgeOld();
 const smorfia = n => SMORFIA[n] || '';
 
 /* Cartella classica: 3 righe x 9 colonne, 5 numeri per riga, 15 numeri.
@@ -103,19 +123,24 @@ function togglesHtml() {
 }
 function bindToggles() {
   const v = $('#voice'); if (v) v.onchange = () => { voiceOn = v.checked; save('tombola-voice', voiceOn); if (voiceOn) speak('Voce attiva'); };
-  const s = $('#sounds'); if (s) s.onchange = () => { SFX.set(s.checked); if (s.checked) SFX.play('ding'); };
+  const s = $('#sounds'); if (s) s.onchange = () => { SFX.set(s.checked); touch('tombola-sounds'); if (s.checked) SFX.play('ding'); };
 }
 
+// Annunci per i lettori di schermo (regione aria-live in index.html).
+function announce(text) {
+  const el = document.getElementById('sr-live'); if (!el) return;
+  el.textContent = ''; setTimeout(() => { el.textContent = text; }, 50);
+}
 let toastTimer;
 function toast(text, ms = 5000) {
   let t = document.querySelector('.toast');
-  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+  if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = text; t.style.display = 'block';
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms);
 }
 function chip(text) {
   let box = document.querySelector('.chips');
-  if (!box) { box = document.createElement('div'); box.className = 'chips'; document.body.appendChild(box); }
+  if (!box) { box = document.createElement('div'); box.className = 'chips'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
   const el = document.createElement('div'); el.className = 'chipmsg'; el.textContent = text; box.appendChild(el);
   setTimeout(() => el.remove(), 3500);
 }
@@ -123,10 +148,17 @@ function chip(text) {
 /* ---------- pezzi di interfaccia ---------- */
 function boardHtml(drawn, { clickable = false, small = false, wishes = {} } = {}) {
   const set = new Set(drawn), last = drawn[drawn.length - 1];
-  let h = `<div class="board ${clickable ? 'clickable' : ''} ${small ? 'small' : ''}">`;
+  // Per il lettore di schermo: tabellone dell'organizzatore fatto di pulsanti; per i giocatori un riassunto in testo.
+  const sorted = [...drawn].sort((a, b) => a - b);
+  let h = clickable ? '' : `<p class="sr-only">Tabellone: ${drawn.length ? 'usciti ' + sorted.join(', ') : 'nessun numero ancora uscito'}.</p>`;
+  h += `<div class="board ${clickable ? 'clickable' : ''} ${small ? 'small' : ''}" ${clickable ? 'role="group" aria-label="Tabellone: scegli il numero uscito"' : 'aria-hidden="true"'}>`;
   for (let i = 1; i <= 90; i++) {
     const wished = !set.has(i) && wishes[i] ? 'wished' : '';
-    h += `<div class="n ${set.has(i) ? 'on' : ''} ${i === last ? 'last' : ''} ${wished}" data-n="${i}" title="${esc(i + ' · ' + smorfia(i))}">${i}</div>`;
+    const cls = `n ${set.has(i) ? 'on' : ''} ${i === last ? 'last' : ''} ${wished}`;
+    const title = esc(i + ' · ' + smorfia(i));
+    h += clickable
+      ? `<button type="button" class="${cls}" data-n="${i}" title="${title}" aria-label="${i}${set.has(i) ? ', già uscito' : ''}${wished ? ', richiesto' : ''}" ${set.has(i) ? 'aria-disabled="true"' : ''}>${i}</button>`
+      : `<div class="${cls}" data-n="${i}" title="${title}">${i}</div>`;
     if (i === 30 || i === 60) h += '<div class="sep"></div>';
   }
   return h + '</div>';
@@ -136,11 +168,11 @@ function ballHtml(drawn, rules) {
   const prev = drawn.slice(-6, -1).reverse();
   const sm = last && rules && rules.smorfia ? `<div class="smorfia">${esc(smorfia(last))}</div>` : '';
   return `<div class="row">
-    <div class="ball" id="ball">${last ?? '–'}</div>
+    <div class="ball" id="ball" role="img" aria-label="${last ? 'Ultimo numero uscito: ' + last : 'Nessun numero ancora uscito'}">${last ?? '–'}</div>
     <div style="flex:1;min-width:140px">
       ${sm}
       <div class="muted">Estratti ${drawn.length} su 90</div>
-      <div class="lastfew" style="margin-top:6px">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>
+      <div class="lastfew" style="margin-top:6px" aria-label="Numeri precedenti">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>
     </div></div>`;
 }
 function prizesHtml(prizes, rules) {
@@ -158,7 +190,7 @@ function wishesHtml(wishes) {
   return `<ul class="players">${nums.map(n => `<li><span><b>${n}</b> <span class="muted">${esc(smorfia(n))}</span></span><span class="muted">${wishes[n].map(esc).join(', ')}</span></li>`).join('')}</ul>`;
 }
 function soundboardHtml() {
-  return `<div class="soundboard">${SFX.BOARD.map(id => `<button data-sfx="${id}" title="${esc(SFX.SOUNDS[id].label)}">${SFX.SOUNDS[id].emoji}<span>${esc(SFX.SOUNDS[id].label)}</span></button>`).join('')}</div>
+  return `<div class="soundboard">${SFX.BOARD.map(id => `<button type="button" data-sfx="${id}">${'<span aria-hidden="true">' + SFX.SOUNDS[id].emoji + '</span>'}<span>${esc(SFX.SOUNDS[id].label)}</span></button>`).join('')}</div>
     <p class="muted" style="margin:8px 0 0">I suoni li sentono tutti i giocatori.</p>`;
 }
 function trucchiBanner(rules) {
@@ -177,9 +209,11 @@ function cartellaHtml(c, drawnSet, prizes, rules) {
     const missing = next.need === 15 ? 15 - counts.total : (free.length ? next.need - Math.max(...free) : 99);
     if (missing === 1) near = `<span class="badge near">manca 1 per ${next.label.toLowerCase()}</span>`;
   }
-  return `<div class="cartella ${won.length ? 'win' : ''}">
+  const rowsTxt = c.grid.map((r, i) => `riga ${i + 1}: ` + r.filter(Boolean).map(x => x + (drawnSet.has(x) ? ' segnato' : '')).join(', ')).join('; ');
+  return `<div class="cartella ${won.length ? 'win' : ''}" role="group" aria-label="Cartella numero ${c.n}, ${counts.total} su 15 segnati">
+    <p class="sr-only">${esc(rowsTxt)}.</p>
     <div class="head"><span>Cartella <b>n. ${c.n}</b></span><span>${counts.total}/15</span></div>
-    <div class="cgrid">${c.grid.flat().map(x => x ? `<div class="c ${drawnSet.has(x) ? 'hit' : ''}" title="${esc(smorfia(x))}">${x}</div>` : '<div class="c empty"></div>').join('')}</div>
+    <div class="cgrid" aria-hidden="true">${c.grid.flat().map(x => x ? `<div class="c ${drawnSet.has(x) ? 'hit' : ''}" title="${esc(smorfia(x))}">${x}</div>` : '<div class="c empty"></div>').join('')}</div>
     <div class="badges">${won.map(p => `<span class="badge">🏆 ${p.label}</span>`).join('')}${near}</div>
   </div>`;
 }
@@ -201,6 +235,7 @@ function announceNewPrizes(before, after, rules) {
 function announceNumber(n, rules, wishedBy) {
   SFX.play('ding');
   const sm = rules && rules.smorfia ? smorfia(n) : '';
+  announce(`Uscito il ${n}${sm ? ': ' + sm : ''}.`);
   speak(sm ? `${n}. ${sm.replace(/\s*\(.*\)$/, '')}` : String(n));
   if (wishedBy && wishedBy.length) chip(`✨ ${n} era stato chiesto da ${wishedBy.join(', ')}!`);
 }
@@ -301,7 +336,7 @@ function renderHome() {
     <div class="panel">
       <h2>Partecipa</h2>
       <p class="muted">Inserisci il codice che ti ha dato l'organizzatore, oppure apri direttamente il suo link.</p>
-      <div class="row"><input id="code" placeholder="CODICE" maxlength="6" style="text-transform:uppercase;width:140px"><button class="primary" id="join">Entra</button></div>
+      <div class="row"><input id="code" placeholder="CODICE" maxlength="6" aria-label="Codice della partita" style="text-transform:uppercase;width:140px"><button class="primary" id="join">Entra</button></div>
     </div>
   </div>
   <div class="panel muted">
