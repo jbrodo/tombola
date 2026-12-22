@@ -30,3 +30,8 @@ Mettere i file in un repository GitHub e attivare Settings → Pages → "Deploy
 - Accessibilità: annunci per i lettori di schermo, tabellone usabile da tastiera, contrasti migliorati, animazioni ridotte se richiesto dal sistema.
 
 Per provare con un PeerServer locale: `?server=127.0.0.1:8765/peer` (stessa origine della pagina, così la regola di sicurezza lo permette).
+
+
+## Interfaccia e animazioni
+
+Il tema usa una palette verde bosco, avorio e rubino, con tabellone ad alto contrasto, cartelle con avanzamento e uno spazio dedicato all'estrazione. Le animazioni di entrata, estrazione, marcatura e celebrazione dei premi sono realizzate con CSS e Web Animations API nativi, senza CDN, framework o ulteriori dipendenze. Con la preferenza di sistema per il movimento ridotto gli effetti non vengono riprodotti. La logica di gioco, il trasporto e la generazione delle cartelle restano invariati.

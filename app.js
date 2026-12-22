@@ -7,7 +7,7 @@
 'use strict';
 
 const PREFIX = 'tombola-remota-it-v1-';
-const VERSION = 7; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
+const VERSION = 8; // da aumentare insieme a ?v= in index.html: i giocatori avvisano se l'organizzatore ha una versione diversa
 const params = new URLSearchParams(location.search);
 const LOCAL = params.has('local');
 // ?server=host:porta usa un PeerServer proprio (per test); altrimenti quello pubblico gratuito di PeerJS.
@@ -174,16 +174,21 @@ function boardHtml(drawn, { clickable = false, small = false, wishes = {} } = {}
   }
   return h + '</div>';
 }
+function drawProgress(drawn) {
+  return `<div class="draw-progress"><div class="progress-label"><span>Estratti <b>${drawn.length}</b> / 90</span><span>${90 - drawn.length} rimasti</span></div>
+    <progress max="90" value="${drawn.length}" aria-label="Numeri estratti">${drawn.length} su 90</progress></div>`;
+}
 function ballHtml(drawn, rules) {
   const last = drawn[drawn.length - 1];
   const prev = drawn.slice(-6, -1).reverse();
   const sm = last && rules && rules.smorfia ? `<div class="smorfia">${esc(smorfia(last))}</div>` : '';
-  return `<div class="row">
-    <div class="ball" id="ball" role="img" aria-label="${last ? 'Ultimo numero uscito: ' + last : 'Nessun numero ancora uscito'}">${last ?? '–'}</div>
-    <div class="grow140">
-      ${sm}
-      <div class="muted">Estratti ${drawn.length} su 90</div>
-      <div class="lastfew mt6" aria-label="Numeri precedenti">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>
+  return `<div class="draw-stage">
+    <div class="ball-orbit"><div class="ball" id="ball" role="img" aria-label="${last ? 'Ultimo numero uscito: ' + last : 'Nessun numero ancora uscito'}">${last ?? '–'}</div></div>
+    <div class="stage-info">
+      <div class="eyebrow">${last ? 'Ultimo numero' : 'Pronti a giocare'}</div>
+      ${sm || `<div class="stage-heading">${last ? 'Numero estratto' : 'La prossima estrazione'}</div>`}
+      ${drawProgress(drawn)}
+      ${prev.length ? `<div class="history-label">Precedenti</div><div class="lastfew" aria-label="Numeri precedenti">${prev.map(x => `<span title="${esc(smorfia(x))}">${x}</span>`).join('')}</div>` : ''}
     </div></div>`;
 }
 function prizesHtml(prizes, rules) {
@@ -192,7 +197,7 @@ function prizesHtml(prizes, rules) {
     const who = w && w.winners.length
       ? w.winners.map(x => `${esc(x.name)} <span class="muted">(cart. ${x.n}${x.row != null ? ', riga ' + (x.row + 1) : ''})</span>`).join('<br>') + `<div class="muted">al ${w.at}° numero</div>`
       : 'ancora nessuno';
-    return `<li><span class="pname">${p.label}</span><span class="who ${w && w.winners.length ? '' : 'none'}">${who}</span></li>`;
+    return `<li class="${w && w.winners.length ? 'awarded' : 'pending'}"><span class="pname"><span class="prize-mark" aria-hidden="true">${w && w.winners.length ? '✓' : p.need}</span>${p.label}</span><span class="who ${w && w.winners.length ? '' : 'none'}">${who}</span></li>`;
   }).join('')}</ul>`;
 }
 function wishesHtml(wishes) {
@@ -208,7 +213,7 @@ function trucchiBanner(rules) {
   return rules && rules.trucchi
     ? `<div class="banner cheat">🎩 Modalità trucchi attiva: ogni richiesta rende più probabile quel numero (fino a ${MAX_BOOST} volte). Resta comunque un'estrazione a sorte.</div>` : '';
 }
-function cartellaHtml(c, drawnSet, prizes, rules) {
+function cartellaHtml(c, drawnSet, prizes, rules, fresh = null) {
   const counts = cartellaCounts(c.grid, drawnSet);
   const list = prizeList(rules);
   const won = list.filter(p => prizes[p.id] && prizes[p.id].winners.some(w => w.n === c.n));
@@ -223,10 +228,40 @@ function cartellaHtml(c, drawnSet, prizes, rules) {
   const rowsTxt = c.grid.map((r, i) => `riga ${i + 1}: ` + r.filter(Boolean).map(x => x + (drawnSet.has(x) ? ' segnato' : '')).join(', ')).join('; ');
   return `<div class="cartella ${won.length ? 'win' : ''}" role="group" aria-label="Cartella numero ${c.n}, ${counts.total} su 15 segnati">
     <p class="sr-only">${esc(rowsTxt)}.</p>
-    <div class="head"><span>Cartella <b>n. ${c.n}</b></span><span>${counts.total}/15</span></div>
-    <div class="cgrid" aria-hidden="true">${c.grid.flat().map(x => x ? `<div class="c ${drawnSet.has(x) ? 'hit' : ''}" title="${esc(smorfia(x))}">${x}</div>` : '<div class="c empty"></div>').join('')}</div>
+    <div class="head"><span>Cartella <b>n. ${c.n}</b></span><span class="card-count">${counts.total}/15</span></div>
+    <progress class="ticket-progress" max="15" value="${counts.total}" aria-label="Numeri segnati">${counts.total} su 15</progress>
+    <div class="cgrid" aria-hidden="true">${c.grid.flat().map(x => x ? `<div class="c ${drawnSet.has(x) ? 'hit' : ''} ${fresh === x ? 'fresh-hit' : ''}" title="${esc(smorfia(x))}">${x}</div>` : '<div class="c empty"></div>').join('')}</div>
     <div class="badges">${won.map(p => `<span class="badge">🏆 ${p.label}</span>`).join('')}${near}</div>
   </div>`;
+}
+// Effetti solamente visivi: nessuna modifica al risultato o ai tempi di estrazione.
+function animateDraw() {
+  const ball = $('#ball');
+  if (ball) ball.classList.add('pop');
+  const latest = app.querySelectorAll('.board .last, .cgrid .fresh-hit');
+  latest.forEach(el => el.classList.add('reveal-hit'));
+}
+function celebrate() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelector('.celebration')?.remove();
+  const layer = document.createElement('div');
+  layer.className = 'celebration';
+  layer.setAttribute('aria-hidden', 'true');
+  if (typeof layer.animate !== 'function') return;
+  document.body.appendChild(layer);
+  const colors = ['#dcbc76', '#e65f59', '#f9efcb', '#6bb49a', '#b9c9a2'];
+  for (let i = 0; i < 36; i++) {
+    const piece = document.createElement('i');
+    layer.appendChild(piece);
+    const x = (i * 73 % 100);
+    const drift = ((i * 29 % 40) - 20);
+    const angle = (i % 2 ? 1 : -1) * (360 + i * 19);
+    piece.animate([
+      { transform: `translate3d(${x}vw,-20px,0) rotate(0deg)`, backgroundColor: colors[i % colors.length], opacity: 1 },
+      { transform: `translate3d(${x + drift}vw,105vh,0) rotate(${angle}deg)`, backgroundColor: colors[i % colors.length], opacity: .8 }
+    ], { duration: 1500 + (i % 7) * 120, delay: (i % 9) * 45, easing: 'cubic-bezier(.15,.55,.65,1)', fill: 'both' });
+  }
+  setTimeout(() => layer.remove(), 2800);
 }
 function announceNewPrizes(before, after, rules) {
   let any = false;
@@ -239,6 +274,7 @@ function announceNewPrizes(before, after, rules) {
       setTimeout(() => speak(`${p.label}!`, { names: a.winners.map(w => w.name).join(' e ') }), 1200);
     }
   }
+  if (any) celebrate();
   if (any === 'tombola' || any === 'tombolino') { SFX.play('trombetta'); setTimeout(() => SFX.play('applausi'), 900); }
   else if (any) SFX.play('fanfara');
   return !!any;
@@ -349,8 +385,21 @@ function playerTransport(code, h) {
 /* ---------- home ---------- */
 function renderHome() {
   const saved = load('tombola-host');
-  app.innerHTML = `<div class="home">
-    <div class="panel">
+  app.innerHTML = `<section class="home-hero">
+    <div class="hero-copy"><div class="eyebrow">La tradizione, ovunque tu sia</div>
+      <h1>Facciamo<br> <em>tombola!</em></h1>
+      <p>Riunisci amici e famiglia, estrai i numeri e vivi la Smorfia napoletana. Gratis, direttamente dal browser.</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="hero-ring"></div><div class="hero-ring ring-two"></div>
+      <div class="hero-ticket"><span>TOMBOLA</span><div class="hero-ticket-grid">${[4, 17, 23, 42, 55, 62, 70, 81, 90].map(n => `<b>${n}</b>`).join('')}</div></div>
+      <div class="hero-ball b-one">90</div><div class="hero-ball b-two">13</div><div class="hero-ball b-three">48</div>
+      <span class="art-star star-one">✦</span><span class="art-star star-two">✧</span><span class="art-star star-three">✦</span>
+    </div>
+  </section>
+  <div class="home">
+    <div class="panel home-card">
+      <div class="action-icon" aria-hidden="true">✦</div>
       <h2>Organizza una partita</h2>
       <p class="muted">Tu hai il tabellone ed estrai i numeri. Ricevi un codice da mandare ai giocatori.</p>
       <div class="row">
@@ -358,18 +407,19 @@ function renderHome() {
                 : `<button class="primary" id="newgame">Crea partita</button>`}
       </div>
     </div>
-    <div class="panel">
+    <div class="panel home-card">
+      <div class="action-icon join-icon" aria-hidden="true">↗</div>
       <h2>Partecipa</h2>
       <p class="muted">Inserisci il codice che ti ha dato l'organizzatore, oppure apri direttamente il suo link.</p>
       <div class="row"><input class="codeinput" id="code" placeholder="CODICE" maxlength="6" aria-label="Codice della partita"><button class="primary" id="join">Entra</button></div>
     </div>
   </div>
-  <div class="panel muted">
+  <details class="panel rules-overview"><summary>Come si gioca</summary><p class="muted">
     <b>Regole:</b> cartelle da 15 numeri (3 righe da 5). Premi in ordine: <b>ambo</b> (2 numeri sulla stessa riga, facoltativo),
     <b>terno</b> (3), <b>quaterna</b> (4), <b>cinquina</b> (riga completa), <b>tombola</b> (tutti i 15 numeri) e <b>tombolino</b>
     (la seconda tombola, facoltativo). Le vincite sono controllate in automatico: se più cartelle fanno lo stesso premio con lo stesso
-    numero, vincono tutte a pari merito. Una riga che ha già vinto un premio non vale per i premi successivi: solo la tombola conta tutta la cartella. Per ogni numero estratto compare il significato della <b>smorfia napoletana</b>.
-  </div>`;
+    numero, vincono tutte a pari merito. Una riga che ha già vinto un premio non vale per i premi successivi: solo la tombola conta tutta la cartella. Per ogni numero estratto compare il significato della <b>smorfia napoletana</b>.</p>
+  </details>`;
   const go = q => { location.search = q + EXTRA; };
   const r = $('#resume'); if (r) r.onclick = () => go('?host');
   $('#newgame').onclick = () => {
@@ -512,15 +562,15 @@ function renderHost() {
 
   const link = location.origin + location.pathname + '?g=' + S.code + EXTRA;
   app.innerHTML = `
-    <div class="panel row between">
-      <div><div class="muted">Codice partita</div><div class="code">${esc(S.code)}</div></div>
+    <div class="panel room-bar row between">
+      <div><div class="eyebrow">Codice partita</div><div class="code">${esc(S.code)}</div></div>
       <div class="grow240"><div class="muted">Link da mandare ai giocatori</div><div class="link" id="link">${esc(link)}</div></div>
       <button id="copy">Copia link</button>
     </div>
     <div id="cheatbanner"></div>
     <div class="grid2">
       <div>
-        <div class="panel" id="main"></div>
+        <div class="panel game-panel" id="main"></div>
       </div>
       <div>
         <div class="panel"><h3>Premi</h3><div id="prizes"></div></div>
@@ -565,22 +615,28 @@ function renderHost() {
     });
   }
   function drawMain(animate) {
+    const focused = document.activeElement;
+    const focusId = focused?.id;
+    const focusN = focused?.dataset?.n;
     $('#cheatbanner').innerHTML = trucchiBanner(S.rules);
     $('#main').innerHTML = `
-      <div class="row between mb14">
+      <div class="host-stage">
         ${ballHtml(S.drawn, S.rules)}
-        <div class="row">
-          <button class="primary big" id="draw" ${over() || S.drawn.length >= 90 ? 'disabled' : ''}>Estrai</button>
+        <div class="row draw-actions">
+          <button class="primary big" id="draw" ${over() || S.drawn.length >= 90 ? 'disabled' : ''}>Estrai <span aria-hidden="true">✦</span></button>
           <button id="undo" ${S.drawn.length ? '' : 'disabled'}>Annulla ultimo</button>
         </div>
       </div>
       ${over() ? '<div class="banner">🎉 Partita finita!</div>' : ''}
+      <div class="board-heading"><h2>Tabellone</h2><span class="legend"><i></i> Estratti <i></i> Ultimo</span></div>
       ${boardHtml(S.drawn, { clickable: !over(), wishes: wishMap() })}
       <p class="muted mb0">Usi un sacchetto vero? Clicca il numero uscito sul tabellone invece di premere Estrai. I numeri con il bordo viola sono stati richiesti.</p>`;
-    if (animate) $('#ball').classList.add('pop');
+    if (animate) animateDraw();
     $('#draw').onclick = () => draw();
     $('#undo').onclick = () => { const prev = prizes; S.drawn.pop(); changed(prev, null); };
     $('#main .board').onclick = e => { const n = e.target.dataset && +e.target.dataset.n; if (n && !over()) draw(n); };
+    const nextFocus = focusId === 'draw' || focusId === 'undo' ? $('#' + focusId) : focusN ? $('#main .board [data-n="' + focusN + '"]') : null;
+    if (nextFocus && !nextFocus.disabled) nextFocus.focus({ preventScroll: true });
   }
   function drawSide() {
     $('#prizes').innerHTML = prizesHtml(prizes, S.rules);
@@ -625,10 +681,10 @@ function renderPlayer(code) {
     <div id="cheatbanner"></div>
     <div class="grid2">
       <div>
-        <div class="panel"><div class="row between mb12">
+        <div class="panel player-stage"><div class="row between mb12">
           <h2 class="m0">Ciao ${esc(me.name)}</h2>
           <button id="more">+ Aggiungi cartella</button></div><div id="ballp"></div></div>
-        <div class="cartelle" id="cartelle"><p class="muted">In attesa delle cartelle dall'organizzatore…</p></div>
+        <h2 class="tickets-title">Le tue cartelle</h2><div class="cartelle" id="cartelle"><p class="muted">In attesa delle cartelle dall'organizzatore…</p></div>
       </div>
       <div>
         <div class="panel"><h3>Premi</h3><div id="prizes"></div></div>
@@ -685,13 +741,13 @@ function renderPlayer(code) {
     const prizes = state ? state.prizes : {};
     const rules = (state && state.rules) || DEFAULT_RULES;
     const set = new Set(drawn);
-    if (cartelle.length) $('#cartelle').innerHTML = cartelle.map(c => cartellaHtml(c, set, prizes, rules)).join('');
+    if (cartelle.length) $('#cartelle').innerHTML = cartelle.map(c => cartellaHtml(c, set, prizes, rules, animate ? drawn[drawn.length - 1] : null)).join('');
     $('#ballp').innerHTML = ballHtml(drawn, rules) + (state ? `<div class="muted mt8">${state.players} giocatori in partita</div>` : '');
-    if (animate) $('#ball').classList.add('pop');
     $('#cheatbanner').innerHTML = (state && state.v !== VERSION
       ? `<div class="banner warn">⚠️ L'organizzatore sta usando una versione ${state.v > VERSION ? 'più nuova' : 'vecchia'} della pagina: ${state.v > VERSION ? 'ricarica la tua pagina' : 'deve ricaricarla'} (Ctrl+Shift+R, o chiudere e riaprire sul telefono). Finché non lo fa, richieste e suoni non funzionano.</div>` : '') + trucchiBanner(rules);
     $('#prizes').innerHTML = prizesHtml(prizes, rules);
     $('#board').innerHTML = boardHtml(drawn, { small: true, wishes: state ? state.wishes : {} });
+    if (animate) animateDraw();
     $('#wishes').innerHTML = state ? wishesHtml(state.wishes || {}) : '';
     $('#wishinfo').textContent = (myWish ? `Hai chiesto il ${myWish}: ${smorfia(myWish)}. ` : 'Puoi chiedere un numero alla volta. ')
       + (rules.trucchi ? 'Con la modalità trucchi, ogni richiesta lo rende più probabile.' : "Senza la modalità trucchi è solo un desiderio: l'estrazione resta del tutto casuale.");
@@ -722,3 +778,4 @@ if (params.has('host')) renderHost();
 else if (params.get('g')) renderPlayer(params.get('g').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
 else renderHome();
 })();
+
